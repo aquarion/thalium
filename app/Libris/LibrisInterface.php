@@ -34,7 +34,7 @@ interface LibrisInterface
     public function getDocThumbnail($doc, $regen = false);
 
     // public function updateDocThumbnail($doc)
-    // protected function saveDocThumbnail(\Imagick $image, $file)
+    // protected function saveDocThumbnail($image, $file)
     // public function generateDocThumbnail($file)
     //     $called_by = debug_backtrace(!DEBUG_BACKTRACE_PROVIDE_OBJECT|DEBUG_BACKTRACE_IGNORE_ARGS,2)[1]['function'];
     // public function thumbnailDataURI($file)

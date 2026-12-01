@@ -92,6 +92,15 @@ Why a bearer token reaches Laravel: neither block sets
 default of forwarding the client's request headers applies. This was
 confirmed on staging on 2026-12-01 (see "Staging acceptance").
 
+## Thumbnail hosts
+
+The index stores a document's thumbnail as a bare file name (`<md5>.png`), and `LibrisService::getDocThumbnail()`
+resolves it to a URL on the current `thumbnails` disk when it is read. Older index entries hold the indexing host's
+absolute `/_thumbnails/` URL (so an index copied from production carried the production host); these are resolved the
+same way, onto the current host. Because the resolution is in one place, the web pages and the API both get
+current-host URLs, and no reindex is needed. A document with no stored thumbnail has one generated and stored on its
+first request, and a legacy absolute value is rewritten to the bare name then.
+
 ## Risks
 
 1. Header forwarding was inferred from nginx defaults and has since been
