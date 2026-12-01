@@ -60,6 +60,38 @@ class AuthTest extends TestCase
 
     }// end test_login_rejects_bad_password()
 
+    public function test_login_requires_email_and_password(): void
+    {
+        $this->postJson('/api/v1/login', ['password' => 'x', 'device_name' => 'iPad']) // pragma: allowlist secret
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('email');
+
+        $this->postJson('/api/v1/login', ['email' => 'a@example.com', 'device_name' => 'iPad'])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('password');
+
+    }// end test_login_requires_email_and_password()
+
+    public function test_unknown_email_gets_the_same_error_as_a_wrong_password(): void
+    {
+        $user = $this->makeUser();
+
+        $wrongPassword = $this->postJson('/api/v1/login', [
+            'email' => $user->email,
+            'password' => 'wrong', // pragma: allowlist secret
+            'device_name' => 'iPad',
+        ])->assertStatus(422)->json();
+
+        $unknownEmail = $this->postJson('/api/v1/login', [
+            'email' => 'nobody@example.com',
+            'password' => 'wrong', // pragma: allowlist secret
+            'device_name' => 'iPad',
+        ])->assertStatus(422)->json();
+
+        $this->assertSame($wrongPassword, $unknownEmail);
+
+    }// end test_unknown_email_gets_the_same_error_as_a_wrong_password()
+
     public function test_login_requires_device_name(): void
     {
         $user = $this->makeUser();

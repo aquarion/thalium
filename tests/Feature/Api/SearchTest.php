@@ -11,6 +11,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
 use Mockery;
 use Mockery\MockInterface;
+use Symfony\Component\Yaml\Yaml;
 use Tests\TestCase;
 
 class SearchTest extends TestCase
@@ -138,6 +139,23 @@ class SearchTest extends TestCase
             ]);
 
     }// end test_returns_hits_with_page_and_snippet()
+
+    public function test_hit_matches_the_openapi_schema(): void
+    {
+        $this->mockSearch($this->esResult());
+        $hit = Yaml::parseFile(base_path('docs/api/openapi.yaml'))['components']['schemas']['SearchHit'];
+
+        $actual = $this->withToken($this->actingToken())
+            ->getJson('/api/v1/search?q=fireball')
+            ->assertOk()
+            ->json('data.0');
+
+        foreach ($hit['required'] as $key) {
+            $this->assertArrayHasKey($key, $actual);
+        }
+        $this->assertEqualsCanonicalizing(array_keys($hit['properties']), array_keys($actual));
+
+    }// end test_hit_matches_the_openapi_schema()
 
     public function test_filters_are_passed_through(): void
     {
