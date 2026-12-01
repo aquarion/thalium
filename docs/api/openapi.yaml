@@ -770,6 +770,8 @@ components:
       properties:
         documents:
           type: integer
+          nullable: true
+          description: Number of documents. null when the count could not be determined.
         art:
           type: integer
         music:

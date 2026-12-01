@@ -155,6 +155,22 @@ class LibraryTest extends TestCase
         ], $json['data'][0]);
     }// end test_response_matches_openapi_example_keys()
 
+    public function test_unknown_document_count_is_null_not_zero(): void
+    {
+        $this->login();
+        $this->mock(LibrisInterface::class, function (MockInterface $mock) {
+            $mock->shouldReceive('docsBySystem')->with('S', 1, 60, 0)
+                ->andReturn(['hits' => ['total' => ['value' => 0], 'hits' => []]]);
+            $mock->shouldReceive('docsBySystem')->with('S', 1, 1, false)
+                ->andThrow(new \RuntimeException('index down'));
+            $mock->shouldReceive('tagsForSystem')->andReturn([]);
+        });
+
+        $this->getJson('/api/v1/systems/S/documents')
+            ->assertOk()
+            ->assertJsonPath('counts', ['documents' => null, 'art' => 0, 'music' => 0, 'maps' => 0]);
+    }// end test_unknown_document_count_is_null_not_zero()
+
     public function test_missing_thumbnail_is_null(): void
     {
         $this->login();

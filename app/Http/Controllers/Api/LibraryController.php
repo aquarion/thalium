@@ -37,7 +37,7 @@ class LibraryController extends Controller
         $tag = $validated['tag'] ?? 0;
         $system = $catalog->normaliseSystem($system);
 
-        $result = $catalog->documentsForSystem($system, $page, self::PER_PAGE, $tag);
+        $result = $catalog->documentsForSystem($system, $page, self::PER_PAGE, $tag, null);
 
         $data = array_map(fn (array $doc) => [
             'id' => $doc['path'],
