@@ -14,6 +14,7 @@
         "laravel/framework": "^13.23",
         "laravel/horizon": "^5.30",
         "laravel/octane": "^2.0",
+        "laravel/sanctum": "^4.5",
         "laravel/tinker": "^3.0.0",
         "laravel/ui": "^4.6",
         "mobiledetect/mobiledetectlib": "^4.8",
