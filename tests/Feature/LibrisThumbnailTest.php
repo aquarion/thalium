@@ -19,8 +19,19 @@ class FakeImageLibrisService extends LibrisService
 {
     public function generateDocThumbnail($file)
     {
-        return 'PNGBYTES';
+        return self::image();
     }// end generateDocThumbnail()
+
+    /**
+     * An Imagick stand-in (the extension is not always installed) whose string form is the PNG bytes.
+     */
+    public static function image(): \Imagick
+    {
+        $image = \Mockery::mock(\Imagick::class);
+        $image->shouldReceive('__toString')->andReturn('PNGBYTES');
+
+        return $image;
+    }// end image()
 
     public function save($image, $file)
     {
@@ -112,7 +123,7 @@ class LibrisThumbnailTest extends TestCase
     {
         Storage::disk('libris')->put('Sys/doc.pdf', '%PDF-1.4');
 
-        $name = $this->service()->save('PNGBYTES', 'Sys/doc.pdf');
+        $name = $this->service()->save(FakeImageLibrisService::image(), 'Sys/doc.pdf');
 
         $this->assertSame(md5('Sys/doc.pdf').'.png', $name);
         Storage::disk('thumbnails')->assertExists($name);

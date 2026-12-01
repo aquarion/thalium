@@ -448,10 +448,8 @@ class LibrisService implements LibrisInterface
 
     /**
      * Writes the image to the thumbnails disk and returns its bare file name (the value kept in the index).
-     *
-     * @param  \Imagick|string  $image  anything Storage::put accepts as contents
      */
-    protected function saveDocThumbnail($image, $file)
+    protected function saveDocThumbnail(\Imagick $image, $file)
     {
         if (Storage::disk('libris')->missing($file)) {
             Log::error("[saveDocThumbnail] No Such File $file");
