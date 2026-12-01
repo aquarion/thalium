@@ -146,9 +146,12 @@ paths:
         (this mirrors the web default). With `tag` given, it is the documents carrying
         that tag. The `tags` list in the response gives the tags (with document counts)
         a client can use to descend. `counts` gives the number of items in each section
-        of the system. Note the asymmetry: with `tag` omitted, `data` and `meta.total` cover
-        top-level (untagged) documents only, while `counts.documents` is the whole system's
-        document count (it is not narrowed by `tag` or by the top-level rule). An unknown system returns an empty list, not 404.
+        (`documents`, `art`, `music`, `maps`) and respects `tag`: with `tag` given, every
+        count is narrowed to items carrying that tag. Note the asymmetry when `tag` is
+        omitted: every count then covers the whole system, so `counts.documents` is the
+        whole system's document count, while `data` and `meta.total` cover the top-level
+        (untagged) documents only and will usually be smaller.
+        An unknown system returns an empty list, not 404.
       parameters:
         - $ref: '#/components/parameters/System'
         - $ref: '#/components/parameters/Page'
