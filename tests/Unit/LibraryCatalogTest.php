@@ -91,4 +91,74 @@ class LibraryCatalogTest extends TestCase
         );
     }// end test_file_url_encodes_each_segment()
 
+    public function test_thumbnail_url_rewrites_a_stored_foreign_host_to_the_thumbnails_disk(): void
+    {
+        config(['filesystems.disks.thumbnails.url' => 'https://staging.example.test/_thumbnails']);
+
+        $this->assertSame(
+            'https://staging.example.test/_thumbnails/0123abcd.png',
+            $this->catalog($this->mock(LibrisInterface::class))->thumbnailUrl('https://thalium.aquarionics.com/_thumbnails/0123abcd.png'),
+        );
+    }// end test_thumbnail_url_rewrites_a_stored_foreign_host_to_the_thumbnails_disk()
+
+    public function test_thumbnail_url_is_idempotent_and_handles_a_trailing_slash_in_config(): void
+    {
+        $catalog = $this->catalog($this->mock(LibrisInterface::class));
+        $current = 'https://staging.example.test/_thumbnails/0123abcd.png';
+
+        config(['filesystems.disks.thumbnails.url' => 'https://staging.example.test/_thumbnails']);
+        $this->assertSame($current, $catalog->thumbnailUrl($current));
+
+        config(['filesystems.disks.thumbnails.url' => 'https://staging.example.test/_thumbnails/']);
+        $this->assertSame($current, $catalog->thumbnailUrl('https://thalium.aquarionics.com/_thumbnails/0123abcd.png'));
+        $this->assertSame($current, $catalog->thumbnailUrl($current));
+    }// end test_thumbnail_url_is_idempotent_and_handles_a_trailing_slash_in_config()
+
+    public function test_thumbnail_url_leaves_data_uris_alone(): void
+    {
+        config(['filesystems.disks.thumbnails.url' => 'https://staging.example.test/_thumbnails']);
+        $data = 'data:image/png;base64,iVBORw0KGgo=';
+
+        $this->assertSame($data, $this->catalog($this->mock(LibrisInterface::class))->thumbnailUrl($data));
+    }// end test_thumbnail_url_leaves_data_uris_alone()
+
+    public function test_thumbnail_url_returns_null_for_missing_values(): void
+    {
+        $catalog = $this->catalog($this->mock(LibrisInterface::class));
+
+        $this->assertNull($catalog->thumbnailUrl(false));
+        $this->assertNull($catalog->thumbnailUrl(null));
+        $this->assertNull($catalog->thumbnailUrl(''));
+    }// end test_thumbnail_url_returns_null_for_missing_values()
+
+    public function test_thumbnail_url_leaves_unrecognised_forms_unchanged(): void
+    {
+        config(['filesystems.disks.thumbnails.url' => 'https://staging.example.test/_thumbnails']);
+        $catalog = $this->catalog($this->mock(LibrisInterface::class));
+
+        foreach ([
+            'https://thalium.aquarionics.com/other/0123abcd.png',
+            'https://thalium.aquarionics.com/x?u=/_thumbnails/a.png',
+            'https://thalium.aquarionics.com/_thumbnails/',
+            'a.png',
+        ] as $stored) {
+            $this->assertSame($stored, $catalog->thumbnailUrl($stored));
+        }
+    }// end test_thumbnail_url_leaves_unrecognised_forms_unchanged()
+
+    public function test_thumbnail_url_keeps_a_query_string_and_fragment_of_the_stored_url(): void
+    {
+        config(['filesystems.disks.thumbnails.url' => 'https://staging.example.test/_thumbnails']);
+        $catalog = $this->catalog($this->mock(LibrisInterface::class));
+
+        $this->assertSame(
+            'https://staging.example.test/_thumbnails/0123abcd.png?v=2#top',
+            $catalog->thumbnailUrl('https://thalium.aquarionics.com/_thumbnails/0123abcd.png?v=2#top'),
+        );
+        $this->assertSame(
+            'https://staging.example.test/_thumbnails/0123abcd.png?v=2',
+            $catalog->thumbnailUrl('https://staging.example.test/_thumbnails/0123abcd.png?v=2'),
+        );
+    }// end test_thumbnail_url_keeps_a_query_string_and_fragment_of_the_stored_url()
+
 }// end class

@@ -46,7 +46,7 @@ class LibraryController extends Controller
             'system' => $system,
             'tags' => $doc['tags'],
             'path' => $doc['path'],
-            'thumbnail' => $doc['thumbnail'] ?: null,
+            'thumbnail' => $catalog->thumbnailUrl($doc['thumbnail']),
             // The index stores no page count, so this is always null for now.
             'page_count' => null,
             'file_url' => $catalog->fileUrl($doc['path']),

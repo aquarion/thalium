@@ -92,6 +92,14 @@ Why a bearer token reaches Laravel: neither block sets
 default of forwarding the client's request headers applies. This was
 confirmed on staging on 2026-12-01 (see "Staging acceptance").
 
+## Thumbnail hosts
+
+Document thumbnail URLs are stored in the search index as the indexing host's `/_thumbnails/` URL, so an index copied
+from another environment (staging from production) holds that environment's host. The API (`GET /api/v1/document` and
+`GET /api/v1/systems/{system}/documents`) rewrites such URLs onto the current `thumbnails` disk URL
+(`LibraryCatalog::thumbnailUrl()`), so a client only ever sends its bearer token to the server it logged in to. The web
+pages still show the stored value unchanged.
+
 ## Risks
 
 1. Header forwarding was inferred from nginx defaults and has since been

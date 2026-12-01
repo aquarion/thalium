@@ -23,6 +23,7 @@ class LibraryTest extends TestCase
         parent::setUp();
         Storage::fake('libris');
         config(['filesystems.disks.libris.url' => 'https://t.example/_libris']);
+        config(['filesystems.disks.thumbnails.url' => 'https://t.example/_thumbnails']);
     }// end setUp()
 
     private function login(): void
@@ -268,5 +269,15 @@ class LibraryTest extends TestCase
 
         $this->getJson('/api/v1/systems/S/documents')->assertJsonPath('data.0.thumbnail', null);
     }// end test_missing_thumbnail_is_null()
+
+    public function test_thumbnail_stored_for_another_host_is_served_from_the_current_one(): void
+    {
+        $this->login();
+        $this->mockDocs('S', 0, 1, [$this->doc('S/a.pdf', 'A')], 'https://thalium.aquarionics.com/_thumbnails/0123abcd.png');
+
+        $this->getJson('/api/v1/systems/S/documents')
+            ->assertOk()
+            ->assertJsonPath('data.0.thumbnail', 'https://t.example/_thumbnails/0123abcd.png');
+    }// end test_thumbnail_stored_for_another_host_is_served_from_the_current_one()
 
 }// end class

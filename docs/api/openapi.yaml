@@ -788,7 +788,11 @@ components:
           type:
             - string
             - 'null'
-          description: Absolute thumbnail URL (`<host>/_thumbnails/<md5>.png`), fetched with the bearer token.
+          description: >-
+            Absolute thumbnail URL (`https://thalium.example.com/_thumbnails/<md5>.png`), always on
+            this server's host and fetched with the bearer token. A URL stored in the index for
+            another host (for example an index copied from production) is rewritten to the current
+            thumbnails location. Null when the document has no thumbnail.
         page_count:
           type:
             - integer

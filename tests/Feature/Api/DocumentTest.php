@@ -41,11 +41,11 @@ class DocumentTest extends TestCase
 
     }// end fakeDoc()
 
-    private function mockLibris(mixed $doc, string $id = 'Sys/doc.pdf'): void
+    private function mockLibris(mixed $doc, string $id = 'Sys/doc.pdf', string|false $thumbnail = false): void
     {
-        $this->mock(LibrisInterface::class, function (MockInterface $mock) use ($doc, $id) {
+        $this->mock(LibrisInterface::class, function (MockInterface $mock) use ($doc, $id, $thumbnail) {
             $mock->shouldReceive('fetchDocument')->once()->with($id)->andReturn($doc);
-            $mock->shouldReceive('getDocThumbnail')->andReturn(false);
+            $mock->shouldReceive('getDocThumbnail')->andReturn($thumbnail);
         });
 
     }// end mockLibris()
@@ -75,6 +75,27 @@ class DocumentTest extends TestCase
             ]);
 
     }// end test_returns_document_with_file_url()
+
+    public function test_thumbnail_stored_for_another_host_is_served_from_the_current_one(): void
+    {
+        config(['filesystems.disks.thumbnails.url' => 'https://staging.example.test/_thumbnails']);
+        $this->mockLibris($this->fakeDoc('Sys/doc.pdf'), 'Sys/doc.pdf', 'https://thalium.aquarionics.com/_thumbnails/0123abcd.png');
+
+        $this->withToken($this->actingToken())
+            ->getJson('/api/v1/document?id='.rawurlencode('Sys/doc.pdf'))
+            ->assertOk()
+            ->assertExactJson([
+                'id' => 'Sys/doc.pdf',
+                'title' => 'A Doc',
+                'system' => 'Sys',
+                'tags' => ['rulebook'],
+                'path' => 'Sys/doc.pdf',
+                'thumbnail' => 'https://staging.example.test/_thumbnails/0123abcd.png',
+                'page_count' => null,
+                'file_url' => config('filesystems.disks.libris.url').'/Sys/doc.pdf',
+            ]);
+
+    }// end test_thumbnail_stored_for_another_host_is_served_from_the_current_one()
 
     public static function awkwardPaths(): array
     {

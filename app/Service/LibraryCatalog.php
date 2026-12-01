@@ -107,4 +107,52 @@ class LibraryCatalog
 
     }// end fileUrl()
 
+    /**
+     * A document thumbnail URL on this server's host, for the API.
+     *
+     * The index stores whatever URL the indexing host produced, so an index copied from another
+     * environment carries that environment's host. A URL whose path contains `/_thumbnails/` is
+     * rebuilt on the thumbnails disk URL: the stored scheme and host are ignored, the rest of the
+     * path is kept as stored (not re-encoded), and a query string or fragment is carried over.
+     * Missing values become null; `data:` URIs and unrecognised forms are returned unchanged.
+     */
+    public function thumbnailUrl(string|false|null $stored): ?string
+    {
+        if ($stored === false || $stored === null || $stored === '') {
+            return null;
+        }
+
+        if (str_starts_with($stored, 'data:')) {
+            return $stored;
+        }
+
+        $parts = parse_url($stored);
+        $path = $parts['path'] ?? null;
+        if (! is_string($path)) {
+            return $stored;
+        }
+
+        $marker = '/_thumbnails/';
+        $at = strpos($path, $marker);
+        if ($at === false) {
+            return $stored;
+        }
+
+        $remainder = substr($path, $at + strlen($marker));
+        if ($remainder === '') {
+            return $stored;
+        }
+
+        $url = rtrim((string) config('filesystems.disks.thumbnails.url'), '/').'/'.$remainder;
+        if (isset($parts['query'])) {
+            $url .= '?'.$parts['query'];
+        }
+        if (isset($parts['fragment'])) {
+            $url .= '#'.$parts['fragment'];
+        }
+
+        return $url;
+
+    }// end thumbnailUrl()
+
 }// end class
