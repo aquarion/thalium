@@ -29,8 +29,9 @@ class LibraryController extends Controller
     public function documents(LibraryCatalog $catalog, Request $request, string $system): JsonResponse
     {
         $validated = $request->validate([
-            'page' => ['sometimes', 'integer', 'min:1'],
-            'tag' => ['sometimes', 'string'],
+            // ConvertEmptyStringsToNull makes `?tag=` / `?page=` null: empty means omitted.
+            'page' => ['sometimes', 'nullable', 'integer', 'min:1'],
+            'tag' => ['sometimes', 'nullable', 'string'],
         ]);
 
         $page = (int) ($validated['page'] ?? 1);
@@ -46,6 +47,7 @@ class LibraryController extends Controller
             'tags' => $doc['tags'],
             'path' => $doc['path'],
             'thumbnail' => $doc['thumbnail'] ?: null,
+            // The index stores no page count, so this is always null for now.
             'page_count' => null,
             'file_url' => $catalog->fileUrl($doc['path']),
         ], $result['docs']);

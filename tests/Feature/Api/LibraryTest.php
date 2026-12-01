@@ -7,6 +7,7 @@ use Database\Factories\UserFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
+use Mockery;
 use Mockery\MockInterface;
 use Tests\TestCase;
 
@@ -100,6 +101,23 @@ class LibraryTest extends TestCase
             ->assertJsonPath('meta.page', 3)
             ->assertJsonPath('data', []);
     }// end test_page_is_passed_through()
+
+    public function test_empty_tag_and_page_behave_as_omitted(): void
+    {
+        $this->login();
+        $this->mock(LibrisInterface::class, function (MockInterface $mock) {
+            $mock->shouldReceive('docsBySystem')->once()
+                ->with('S', Mockery::on(fn ($p) => $p === 1), 60, Mockery::on(fn ($t) => $t === 0))
+                ->andReturn(['hits' => ['total' => ['value' => 0], 'hits' => []]]);
+            $mock->shouldReceive('docsBySystem')->with('S', 1, 1, false)
+                ->andReturn(['hits' => ['total' => ['value' => 0], 'hits' => []]]);
+            $mock->shouldReceive('tagsForSystem')->andReturn([]);
+        });
+
+        $this->getJson('/api/v1/systems/S/documents?tag=&page=')
+            ->assertOk()
+            ->assertJsonPath('meta.page', 1);
+    }// end test_empty_tag_and_page_behave_as_omitted()
 
     public function test_system_named_null_is_the_empty_system(): void
     {

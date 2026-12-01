@@ -302,6 +302,17 @@ class SearchTest extends TestCase
 
     }// end test_search_title_is_not_url_decoded()
 
+    public function test_empty_query_string_filters_and_page_mean_omitted(): void
+    {
+        $this->mockSearch($this->emptyResult(), false, false, false, 1);
+
+        $this->withToken($this->actingToken())
+            ->getJson('/api/v1/search?q=fireball&s=&d=&t=&page=')
+            ->assertOk()
+            ->assertJsonPath('meta.page', 1);
+
+    }// end test_empty_query_string_filters_and_page_mean_omitted()
+
     public function test_hits_with_missing_source_fields_get_safe_defaults(): void
     {
         $result = $this->emptyResult();
