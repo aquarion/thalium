@@ -1,5 +1,6 @@
 <?php
 
+use App\Support\TokenExpiration;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Laravel\Sanctum\Http\Middleware\AuthenticateSession;
@@ -57,7 +58,7 @@ return [
     |
     */
 
-    'expiration' => \App\Support\TokenExpiration::fromEnv(env('SANCTUM_TOKEN_EXPIRATION')),
+    'expiration' => TokenExpiration::fromEnv(env('SANCTUM_TOKEN_EXPIRATION')),
 
     /*
     |--------------------------------------------------------------------------
