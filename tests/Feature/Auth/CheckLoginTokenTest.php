@@ -5,6 +5,7 @@ namespace Tests\Feature\Auth;
 use App\Models\User;
 use Database\Factories\UserFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Symfony\Component\HttpFoundation\Cookie;
 use Tests\TestCase;
 
 class CheckLoginTokenTest extends TestCase
@@ -95,5 +96,69 @@ class CheckLoginTokenTest extends TestCase
             ->assertSee('Yes');
 
     }// end test_cookie_request_still_gets_its_session()
+
+    public function test_token_of_deleted_user_is_401(): void
+    {
+        $user = $this->makeUser();
+        $token = $user->createToken('t')->plainTextToken;
+        $user->delete();
+
+        $this->withToken($token)->get('/auth/checkLogin')->assertStatus(401);
+
+    }// end test_token_of_deleted_user_is_401()
+
+    public function test_token_created_already_expired_is_401(): void
+    {
+        // sanctum.expiration is null, so the token row's own expires_at is what applies.
+        $token = $this->makeUser()->createToken('t', ['*'], now()->subMinute())->plainTextToken;
+
+        $this->withToken($token)->get('/auth/checkLogin')->assertStatus(401);
+
+    }// end test_token_created_already_expired_is_401()
+
+    public function test_session_cookie_with_basic_auth_header_still_passes(): void
+    {
+        $cookie = $this->sessionCookieFor($this->makeUser());
+
+        $this->app['session.store']->flush();
+        $this->app['auth']->forgetGuards();
+        $this->withUnencryptedCookie($cookie->getName(), $cookie->getValue())
+            ->withHeader('Authorization', 'Basic '.base64_encode('a:b'))
+            ->get('/auth/checkLogin')
+            ->assertOk()
+            ->assertSee('Yes');
+
+    }// end test_session_cookie_with_basic_auth_header_still_passes()
+
+    public function test_session_cookie_with_invalid_bearer_is_401(): void
+    {
+        $cookie = $this->sessionCookieFor($this->makeUser());
+
+        $this->app['session.store']->flush();
+        $this->app['auth']->forgetGuards();
+        $this->withUnencryptedCookie($cookie->getName(), $cookie->getValue())
+            ->withToken('999|notarealtoken')
+            ->get('/auth/checkLogin')
+            ->assertStatus(401);
+
+    }// end test_session_cookie_with_invalid_bearer_is_401()
+
+    public function test_empty_bearer_is_401(): void
+    {
+        $this->withHeader('Authorization', 'Bearer ')->get('/auth/checkLogin')->assertStatus(401);
+
+    }// end test_empty_bearer_is_401()
+
+    private function sessionCookieFor(User $user): Cookie
+    {
+        $login = $this->post('/login', ['email' => $user->email, 'password' => 'password']); // pragma: allowlist secret
+        $login->assertRedirect();
+        $cookie = collect($login->headers->getCookies())
+            ->first(fn ($c) => $c->getName() === config('session.cookie'));
+        $this->assertNotNull($cookie);
+
+        return $cookie;
+
+    }// end sessionCookieFor()
 
 }// end class
