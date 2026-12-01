@@ -49,19 +49,20 @@ the "nginx config" section below. The facts below are as supplied; the
   rawurlencodes each path segment and appends them to the configured disk
   `url`, so API file URLs resolve to the nginx locations above.
 - Auth check, `app/Http/Controllers/Auth/CheckLoginController.php`,
-  `checkLogin()` (lines 11-19): it returns `'Yes'` if `Auth::check()` and
-  otherwise `abort(401)`. It only knows the default session guard today, so a
-  bearer token gets a 401.
-- Route, `routes/web.php` line 28:
-  `Route::get('/auth/checkLogin', ...)`. `bootstrap/app.php` registers
-  `routes/web.php` through `withRouting(web: ...)` (line 22), and the file's
-  header comment (lines 16-18) says routes there are in the `web` middleware
-  group, so a request to this route starts a session. That is why token
-  requests must not start one.
+  `checkLogin()`: it returns `'Yes'` for a web session or a valid Sanctum
+  token, otherwise `abort(401)`.
+- Route: `GET /auth/checkLogin` is registered in the `then:` closure of
+  `withRouting` in `bootstrap/app.php`, outside the `web` group, with only
+  `EncryptCookies` and `StartSessionUnlessBearer`. A bearer request therefore
+  starts no session and sets no cookie. Sanctum does write `last_used_at` on
+  the token row, so each file request costs one UPDATE (to be measured when the
+  iOS reader exists). A request carrying a session cookie plus an invalid
+  bearer token gets 401: the bearer branch wins and no session is started.
 
 ## nginx config (owner-supplied, from the autopelago repo)
 
-Quoted exactly as the owner pasted them, from
+The directives are quoted as the owner pasted them; the `location ... {` wrapper
+lines and closing braces were added by us around them. From
 `roles/firth_laravel_app/templates/vhosts/snippets/thalium.conf.j2`:
 
 ```nginx
