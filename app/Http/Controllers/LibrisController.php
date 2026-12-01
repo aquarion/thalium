@@ -3,8 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Libris\LibrisInterface;
-use App\Models\MediaItem;
-use App\Service\Media\SystemSections;
+use App\Service\LibraryCatalog;
 use Elastic\Elasticsearch\Response\Elasticsearch;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -14,71 +13,27 @@ use Illuminate\View\View;
 
 class LibrisController extends Controller
 {
-    public function home(LibrisInterface $libris): View
+    public function home(LibraryCatalog $catalog): View
     {
-        $systems = $libris->systems();
-        $known = array_column($systems, 'system');
-        $appended = false;
-
-        // Systems that only have art or music still need a way in.
-        foreach (MediaItem::systemsWithMedia()->keys() as $system) {
-            if (! in_array($system, $known, true)) {
-                $systems[] = [
-                    'system' => $system,
-                    'count' => 0,
-                    'thumbnail' => $libris->getSystemThumbnail($system),
-                ];
-                $appended = true;
-            }
-        }
-
-        if ($appended) {
-            usort($systems, fn ($a, $b) => strcasecmp($a['system'], $b['system']));
-        }
-
-        return view('sysindex', ['systems' => $systems]);
+        return view('sysindex', ['systems' => $catalog->systems()]);
 
     }// end home()
 
-    public function docsBySystemList(LibrisInterface $libris, Request $request, $system, $view = 'systemGrid')
+    public function docsBySystemList(LibraryCatalog $catalog, Request $request, $system, $view = 'systemGrid')
     {
-        return $this->docsBySystem($libris, $request, $system, 'systemList');
+        return $this->docsBySystem($catalog, $request, $system, 'systemList');
 
     }// end docsBySystemList()
 
-    public function docsBySystem(LibrisInterface $libris, Request $request, $system, $view = 'systemGrid'): View
+    public function docsBySystem(LibraryCatalog $catalog, Request $request, $system, $view = 'systemGrid'): View
     {
         $page = $request->query('page', 1);
         $perpage = 60;
-
-        if ($system == 'null') {
-            $system = '';
-        } else {
-            $system = $system;
-        }
-
+        $system = $catalog->normaliseSystem($system);
         $tag = $request->query('tag', 0);
 
-        $docresult = [];
-
-        $documents = $libris->docsBySystem($system, $page, $perpage, $tag);
-        $total = $documents['hits']['total']['value'];
-
-        foreach ($documents['hits']['hits'] as $doc) {
-            $tags = $doc['_source']['tags'];
-            array_pop($tags);
-
-            $docresult[] = [
-                'id' => $doc['_id'],
-                'name' => urldecode($doc['_source']['title']),
-                'path' => $doc['_source']['path'],
-                'thumbnail' => $libris->getDocThumbnail($doc),
-                'tags' => $tags,
-                'download' => Storage::disk('libris')->url($doc['_source']['path']),
-            ];
-        }
-
-        $tagList = $libris->tagsForSystem($system, $page, $perpage, $tag);
+        $result = $catalog->documentsForSystem($system, (int) $page, $perpage, $tag);
+        $total = $result['total'];
 
         $paginate = new LengthAwarePaginator(
             [],
@@ -94,9 +49,9 @@ class LibrisController extends Controller
             [
                 'system' => $system,
                 'tag' => $tag,
-                'tagList' => $tagList,
-                'counts' => app(SystemSections::class)->counts($system, $tag ? (string) $tag : null),
-                'docs' => $docresult,
+                'tagList' => $result['tags'],
+                'counts' => $result['counts'],
+                'docs' => $result['docs'],
                 'page' => $page,
                 'pages' => ceil($total / $perpage),
                 'pagination' => $paginate,
