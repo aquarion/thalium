@@ -60,3 +60,37 @@ it as `Authorization: Bearer <token>` on every other request. The contract is
 them at the `file_url`/`url` addresses in the responses, and the same bearer
 token opens them (nginx asks `/auth/checkLogin`, which accepts a session or a
 Sanctum token; verified on staging, see `docs/api/library-file-serving.md`).
+
+## Universal Links
+
+The native iOS app opens web URLs (Universal Links) and autofills the login
+password (shared web credentials) through Apple's association file, served at
+`GET /.well-known/apple-app-site-association`. It is public (no auth, no
+session, no cookie, no redirect), returns `application/json`, and is built
+from two environment variables, which each host (staging and production) needs
+set to its own values:
+
+- `APPLE_TEAM_ID`: the 10-character Apple Team ID (capitals and digits).
+- `APPLE_APP_BUNDLE_IDS`: comma-separated bundle IDs, e.g. `com.example.thalium`.
+
+If either is missing or invalid the route returns 404 rather than a broken
+file (an invalid bundle ID is skipped and logged as a warning). The paths that
+open in the app are listed in `config/applinks.php`: `/document`, `/system/*`
+and `/search`; the API, login, auth and file-serving prefixes are excluded.
+
+After deploying, check it:
+
+```sh
+curl -si https://<host>/.well-known/apple-app-site-association
+```
+
+It should show `200` and `Content-Type: application/json`. Apple's CDN view,
+which is what iOS actually reads, is
+`https://app-site-association.cdn-apple.com/a/v1/<host>`.
+
+The app needs the Associated Domains entitlement with `applinks:<host>` and
+`webcredentials:<host>`.
+
+To verify: if nginx blocks dot-paths or `/.well-known/`, the vhost in the
+autopelago repo may need a location that passes
+`/.well-known/apple-app-site-association` to the app.
