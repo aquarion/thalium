@@ -769,9 +769,8 @@ components:
       required: [documents, art, music, maps]
       properties:
         documents:
-          type: integer
-          nullable: true
-          description: Number of documents. null when the count could not be determined.
+          type: [integer, 'null']
+          description: Number of documents; null when the count could not be determined.
         art:
           type: integer
         music:
