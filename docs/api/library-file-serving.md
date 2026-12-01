@@ -1,7 +1,7 @@
-# How library files are served (C1)
+# How library files are served
 
-Decision record for the `/api/v1` iOS API. Tasks 4, 6 and 8 of
-`docs/superpowers/plans/2026-11-30-ios-api.md` follow it.
+Decision record for the `/api/v1` iOS API. The file-URL, token-aware auth check and
+media tasks of `docs/superpowers/plans/2026-11-30-ios-api.md` follow it.
 
 ## Decision
 
@@ -11,9 +11,10 @@ file bytes.
 
 nginx forwards request headers to the auth subrequest by default. A client
 that sends `Authorization: Bearer <token>` therefore reaches
-`/auth/checkLogin` with that header. The fix is entirely in this repo: make
-`checkLogin` accept a Sanctum token, and do not start a session for token
-requests.
+`/auth/checkLogin` with that header. The app-side fix is entirely in this repo:
+`checkLogin` accepts a Sanctum token, and no session is started for token
+requests. The nginx fallback described under Risks lives in the separate
+`autopelago` repo.
 
 ## Evidence
 
@@ -41,11 +42,11 @@ the "nginx config" section below. The facts below are as supplied; the
 
 ### Cross-checked in this repo
 
-- Disk URLs, `config/filesystems.php`: `libris` has `url` =
-  `APP_URL/_libris` (lines 8-12), `maps` has `APP_URL/_maps` (lines 15-19) and
-  `thumbnails` has `APP_URL/_thumbnails` (lines 22-26). The thumbnails root is
-  `storage_path('app/thumbnails')` (line 24), matching the nginx alias.
-- URL building, `app/Models/MediaItem.php`, `url()` (lines 66-75): it
+- Disk URLs, `config/filesystems.php`: the `libris` disk has `url` =
+  `APP_URL/_libris`, `maps` has `APP_URL/_maps` and `thumbnails` has
+  `APP_URL/_thumbnails`. The thumbnails root is
+  `storage_path('app/thumbnails')`, matching the nginx alias.
+- URL building, `MediaItem::url()` in `app/Models/MediaItem.php`: it
   rawurlencodes each path segment and appends them to the configured disk
   `url`, so API file URLs resolve to the nginx locations above.
 - Auth check, `app/Http/Controllers/Auth/CheckLoginController.php`,
@@ -94,7 +95,7 @@ be proven on staging (see Risks).
 ## Risks
 
 1. Header forwarding is inferred from nginx defaults, not observed. It must
-   be proven on staging (plan Task 6, step 7): a request with a valid token
+   be proven on staging (the "Staging acceptance" check below): a request with a valid token
    and a `Range` header should return `206`, and without the token `401`. If
    a valid token gets 401, nginx is not forwarding `Authorization`. The fix is
    `proxy_pass_request_headers on;` or an explicit
@@ -102,7 +103,7 @@ be proven on staging (see Risks).
    block, in the `autopelago` repo.
 2. Every Range chunk costs one auth subrequest, and with no keepalive each is
    a fresh HTTPS call to the app. Measure the open time for a large PDF in
-   the iOS app (M4).
+   the iOS app (the media-reader milestone of the plan).
 
 ## Staging acceptance
 
@@ -118,6 +119,4 @@ If it returns `401` with a valid token, nginx is not forwarding `Authorization` 
 is `proxy_pass_request_headers on;` (or an explicit `proxy_set_header Authorization $http_authorization;`) in
 the `/_authcheck` block, in the `autopelago` repo.
 
-Record the result here:
-
-- Result: _not yet run_
+Record the staging result in PR #1409.

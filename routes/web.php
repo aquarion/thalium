@@ -22,6 +22,7 @@ use Illuminate\Support\Facades\Route;
 //     return view('welcome');
 // });
 
+// /auth/checkLogin is registered in bootstrap/app.php (then:), outside the web group
 FacAuth::routes(['register' => false]);
 
 Route::get('/', [LibrisController::class, 'home'])->name('home')->middleware('auth');

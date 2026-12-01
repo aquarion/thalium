@@ -22,6 +22,7 @@ class AuthController extends Controller
 
         $user = User::where('email', $credentials['email'])->first();
 
+        // Bad credentials are a 422 on `email` (the Laravel convention), not a 401.
         if (! $user || ! Hash::check($credentials['password'], $user->password)) {
             throw ValidationException::withMessages([
                 'email' => [trans('auth.failed')],

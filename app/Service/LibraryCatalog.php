@@ -72,6 +72,7 @@ class LibraryCatalog
 
         $docs = [];
         foreach ($documents['hits']['hits'] as $doc) {
+            // The last stored tag (the immediate parent folder) is dropped, to match the web list.
             $tags = $doc['_source']['tags'];
             array_pop($tags);
 
@@ -88,6 +89,7 @@ class LibraryCatalog
         return [
             'docs' => $docs,
             'total' => $total,
+            // LibrisInterface::tagsForSystem takes only $system; the extra arguments are ignored.
             'tags' => $this->libris->tagsForSystem($system, $page, $perPage, $tag),
             'counts' => $this->sections->counts($system, $tag ? (string) $tag : null, $documentCountOnFailure),
         ];

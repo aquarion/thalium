@@ -35,7 +35,8 @@ return Application::configure(basePath: dirname(__DIR__))
         then: function () {
             // nginx auth_request target for every library file. Registered outside the `web`
             // group on purpose: a bearer-token request (iOS app) must start no session and set
-            // no cookie, and the group's ShareErrorsFromSession/VerifyCsrfToken need a session.
+            // no cookie, and the web group's session-dependent middleware (ShareErrorsFromSession,
+            // PreventRequestForgery) need a session.
             // Cookie requests still get EncryptCookies + a normal session.
             Route::get('/auth/checkLogin', [CheckLoginController::class, 'checkLogin'])
                 ->middleware([EncryptCookies::class, StartSessionUnlessBearer::class]);

@@ -8,9 +8,9 @@ info:
 
     Implemented today: `POST /login`, `POST /logout`, `GET /me`, `GET /systems`,
     `GET /systems/{system}/documents`, `GET /document` and `GET /search`.
-    Planned, not yet implemented (issue C7, they return a JSON 404 for now and are
-    marked `x-status: planned`): `GET /systems/{system}/art`, `/systems/{system}/music`,
-    `/systems/{system}/maps` and `GET /maps`.
+    Planned, not yet implemented (there is no such route yet, so they return a JSON 404,
+    and they are marked `x-status: planned`): `GET /systems/{system}/art`,
+    `/systems/{system}/music`, `/systems/{system}/maps` and `GET /maps`.
 
     Conventions:
 
@@ -20,11 +20,22 @@ info:
       request gets `401` JSON and is never redirected.
     - Files are NOT served by this API. `Document.file_url`, `MediaItem.url` and
       `MediaItem.thumbnail_url` are absolute nginx URLs. Fetch them with the same
-      bearer token. They support HTTP Range requests (`Range: bytes=...`).
+      bearer token. nginx should accept the token and support HTTP Range requests
+      (`Range: bytes=...`) (staging verification pending; see
+      `docs/api/library-file-serving.md`).
     - System names in path segments are URL-encoded. The literal system `null` means the
       empty system (documents with no system), as on the web.
-    - List endpoints return `{"data": [...], "meta": {"page", "per_page", "total"}}`,
-      with endpoint-specific extra top-level keys. `page` is 1-based.
+    - Paginated list endpoints return `{"data": [...], "meta": {"page", "per_page", "total"}}`,
+      with endpoint-specific extra top-level keys. `page` is 1-based. `GET /systems` is not
+      paginated and returns `{"data": [...]}` only.
+    - An empty query-string value means the parameter was omitted: `?tag=&page=` is the
+      same as no `tag` and page 1.
+    - Rate limits: `POST /login` allows 5 attempts per minute (every attempt counts,
+      successful or not); every other endpoint shares a general limit of 60 requests per
+      minute. Over the limit the response is `429` JSON with a `Retry-After` header.
+    - When the search index (Elasticsearch) is down or answering with server errors, the
+      endpoints that read it return `503` with `{"message": "Search is temporarily
+      unavailable.", "code": "index_unavailable"}`. Retry later.
   license:
     name: Proprietary
     identifier: LicenseRef-Proprietary
@@ -50,6 +61,11 @@ paths:
       tags: [Auth]
       operationId: login
       summary: Exchange credentials for an API token
+      description: |
+        A wrong password or unknown email is a `422` with an error on `email` (the Laravel
+        convention), not a `401`; the two cases are indistinguishable. Tokens do not expire.
+        Each login mints a new token. Limited to 5 attempts per minute, every attempt counting,
+        a correct password included.
       security: []
       requestBody:
         required: true
@@ -76,16 +92,21 @@ paths:
                   email: reader@example.com
         '422':
           $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /logout:
     post:
       tags: [Auth]
       operationId: logout
       summary: Revoke the token used for this request
+      description: Revokes only the token sent with this request; the user's other tokens keep working.
       responses:
         '204':
           description: Token revoked. No body.
         '401':
           $ref: '#/components/responses/Unauthenticated'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /me:
     get:
       tags: [Auth]
@@ -104,14 +125,17 @@ paths:
                 email: reader@example.com
         '401':
           $ref: '#/components/responses/Unauthenticated'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /systems:
     get:
       tags: [Systems]
       operationId: listSystems
       summary: All systems
       description: |
-        Systems with documents, plus systems that only have art or music (count 0).
-        Sorted by system name, case-insensitive. Not paginated.
+        Systems with documents, plus every system that has any media item (art, music or
+        maps) filed under it but no documents (count 0). Not paginated. Order is not
+        guaranteed; clients should sort.
       responses:
         '200':
           description: The systems.
@@ -129,23 +153,29 @@ paths:
                 data:
                   - system: Dungeons & Dragons
                     count: 412
-                    thumbnail: https://thalium.example.com/thumbnails/dnd/phb.jpg
+                    thumbnail: https://thalium.example.com/_libris/.thalium/dungeons%20%26%20dragons.png
                   - system: Traveller
                     count: 0
                     thumbnail: data:image/png;base64,iVBORw0KGgo...
         '401':
           $ref: '#/components/responses/Unauthenticated'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/IndexUnavailable'
   /systems/{system}/documents:
     get:
       tags: [Documents]
       operationId: listSystemDocuments
       summary: Documents in a system
       description: |
-        60 documents per page. Documents are organised as a tag tree. With `tag` omitted,
-        the response is the top-level documents of the system, i.e. those with NO tags
-        (this mirrors the web default). With `tag` given, it is the documents carrying
-        that tag. The `tags` list in the response gives the tags (with document counts)
-        a client can use to descend. `counts` gives the number of items in each section
+        60 documents per page. Documents are organised as a tag tree. With `tag` omitted
+        (or empty), the response is the top-level documents of the system: documents directly
+        in the system folder (no subdirectory). This is not the same as `tags` being empty in
+        the response, because `Document.tags` drops the last stored tag (the immediate parent
+        folder). With `tag` given, it is the documents carrying that tag. The `tags` list in
+        the response is System-wide tag counts (up to 30, sorted by key), independent of `tag`
+        and `page`; a client can use it to descend. `counts` gives the number of items in each section
         (`documents`, `art`, `music`, `maps`) and respects `tag`: with `tag` given, every
         count is narrowed to items carrying that tag. Note the asymmetry when `tag` is
         omitted: every count then covers the whole system, so `counts.documents` is the
@@ -158,8 +188,9 @@ paths:
         - name: tag
           in: query
           description: |
-            Only documents carrying this tag. When omitted, only top-level documents
-            (those with no tags) are returned.
+            Only documents carrying this tag. When omitted or empty, only top-level documents
+            (directly in the system folder) are returned. Edge case: the literal string `0`
+            (`tag=0`) applies no tag filter.
           schema:
             type: string
       responses:
@@ -190,18 +221,18 @@ paths:
                     system: Dungeons & Dragons
                     tags: ['5e']
                     path: Dungeons & Dragons/5e/Rulebooks/Players Handbook.pdf
-                    thumbnail: https://thalium.example.com/thumbnails/dnd/phb.jpg
-                    page_count: 320
-                    file_url: https://thalium.example.com/libris/Dungeons%20%26%20Dragons/5e/Rulebooks/Players%20Handbook.pdf
+                    thumbnail: https://thalium.example.com/_thumbnails/5d41402abc4b2a76b9719d911017c592.png
+                    page_count: null
+                    file_url: https://thalium.example.com/_libris/Dungeons%20%26%20Dragons/5e/Rulebooks/Players%20Handbook.pdf
                 meta:
                   page: 1
                   per_page: 60
                   total: 412
                 tags:
-                  - key: Rulebooks
-                    doc_count: 38
                   - key: 5e
                     doc_count: 120
+                  - key: Rulebooks
+                    doc_count: 38
                 counts:
                   documents: 412
                   art: 25
@@ -211,11 +242,18 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '422':
           $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/IndexUnavailable'
   /document:
     get:
       tags: [Documents]
       operationId: getDocument
       summary: One document
+      description: |
+        Only documents are returned; the id of a page record is a 404. If the document has no
+        thumbnail yet, one is generated on this request, so the first call can be slow.
       parameters:
         - name: id
           in: query
@@ -237,24 +275,31 @@ paths:
                 system: Dungeons & Dragons
                 tags: ['5e']
                 path: Dungeons & Dragons/5e/Rulebooks/Players Handbook.pdf
-                thumbnail: https://thalium.example.com/thumbnails/dnd/phb.jpg
-                page_count: 320
-                file_url: https://thalium.example.com/libris/Dungeons%20%26%20Dragons/5e/Rulebooks/Players%20Handbook.pdf
+                thumbnail: https://thalium.example.com/_thumbnails/5d41402abc4b2a76b9719d911017c592.png
+                page_count: null
+                file_url: https://thalium.example.com/_libris/Dungeons%20%26%20Dragons/5e/Rulebooks/Players%20Handbook.pdf
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '404':
           $ref: '#/components/responses/NotFound'
         '422':
           $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/IndexUnavailable'
   /search:
     get:
       tags: [Search]
       operationId: search
       summary: Full-text search over document pages
       description: |
-        20 hits per page. `s` restricts to a system, `d` to one document (by document id, i.e. its
-        path, as returned in `facets.documents[].key`), `t` to a tag. `facets` carry the bucket
-        counts for narrowing the search further.
+        20 hits per page. `q` is matched as a phrase (Elasticsearch `match_phrase`), not as
+        separate words. `s` restricts to a system, `d` to one document (by document id, i.e. its
+        path, as returned in `facets.documents[].key`), `t` to a tag. Empty `s`, `d`, `t` and
+        `page` values mean omitted. `facets` carry the bucket counts for narrowing the search
+        further; each is capped at 30 buckets. `snippet` is raw text from the PDF with `<em>`
+        highlight tags: clients must not render it as HTML.
       parameters:
         - name: q
           in: query
@@ -320,6 +365,10 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '422':
           $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/IndexUnavailable'
   /systems/{system}/art:
     get:
       tags: [Media]
@@ -327,7 +376,7 @@ paths:
       x-status: planned
       summary: Art in a system
       description: |
-        NOT IMPLEMENTED YET (C7): planned contract, returns 404 until the media endpoints ship.
+        NOT IMPLEMENTED YET: planned contract; there is no such route yet (JSON 404).
         60 items per page, sorted by title then id. An unknown system returns an empty list, not 404.
       parameters:
         - $ref: '#/components/parameters/System'
@@ -347,8 +396,8 @@ paths:
                     system: Dungeons & Dragons
                     tags: [cover]
                     kind: art
-                    url: https://thalium.example.com/libris/Dungeons%20%26%20Dragons/art/dragon.jpg
-                    thumbnail_url: https://thalium.example.com/thumbnails/art/311.jpg
+                    url: https://thalium.example.com/_libris/Dungeons%20%26%20Dragons/art/dragon.jpg
+                    thumbnail_url: https://thalium.example.com/_thumbnails/311.png
                 meta:
                   page: 1
                   per_page: 60
@@ -372,7 +421,7 @@ paths:
       x-status: planned
       summary: Music tracks in a system
       description: |
-        NOT IMPLEMENTED YET (C7): planned contract, returns 404 until the media endpoints ship.
+        NOT IMPLEMENTED YET: planned contract; there is no such route yet (JSON 404).
         200 tracks per page. Sorted by `sort` and `dir`; tracks with no value for the
         sort column always come last, whichever way it is sorted. An unknown system returns an
         empty list, not 404.
@@ -408,7 +457,7 @@ paths:
                     system: Dungeons & Dragons
                     tags: [ambient]
                     kind: music
-                    url: https://thalium.example.com/libris/Dungeons%20%26%20Dragons/music/tavern.mp3
+                    url: https://thalium.example.com/_libris/Dungeons%20%26%20Dragons/music/tavern.mp3
                     thumbnail_url: null
                     artist: The Bards
                     album: Roll for Initiative
@@ -437,7 +486,7 @@ paths:
       x-status: planned
       summary: Maps in a system
       description: |
-        NOT IMPLEMENTED YET (C7): planned contract, returns 404 until the media endpoints ship.
+        NOT IMPLEMENTED YET: planned contract; there is no such route yet (JSON 404).
         60 items per page, sorted by title then id. Includes maps from the maps tree
         whose collection carries the system's name. An unknown system returns an empty list,
         not 404.
@@ -459,8 +508,8 @@ paths:
                     system: Dungeons & Dragons
                     tags: [city]
                     kind: map
-                    url: https://thalium.example.com/maps/Dungeons%20%26%20Dragons/neverwinter.jpg
-                    thumbnail_url: https://thalium.example.com/thumbnails/maps/640.jpg
+                    url: https://thalium.example.com/_maps/Dungeons%20%26%20Dragons/neverwinter.jpg
+                    thumbnail_url: https://thalium.example.com/_thumbnails/640.png
                 meta:
                   page: 1
                   per_page: 60
@@ -484,7 +533,7 @@ paths:
       x-status: planned
       summary: Every map, across all systems and collections
       description: |
-        NOT IMPLEMENTED YET (C7): planned contract, returns 404 until the media endpoints ship.
+        NOT IMPLEMENTED YET: planned contract; there is no such route yet (JSON 404).
         60 items per page, sorted by title then id. `system` on each item is null for
         maps that belong to no system. `counts` is omitted here: it is per-system.
       parameters:
@@ -516,8 +565,8 @@ paths:
                     system: Dungeons & Dragons
                     tags: [city]
                     kind: map
-                    url: https://thalium.example.com/maps/Dungeons%20%26%20Dragons/neverwinter.jpg
-                    thumbnail_url: https://thalium.example.com/thumbnails/maps/640.jpg
+                    url: https://thalium.example.com/_maps/Dungeons%20%26%20Dragons/neverwinter.jpg
+                    thumbnail_url: https://thalium.example.com/_thumbnails/640.png
                 meta:
                   page: 1
                   per_page: 60
@@ -549,7 +598,7 @@ components:
     Page:
       name: page
       in: query
-      description: 1-based page number.
+      description: 1-based page number. Empty means omitted (page 1).
       schema:
         type: integer
         minimum: 1
@@ -557,7 +606,7 @@ components:
     Tag:
       name: tag
       in: query
-      description: Only items carrying this tag.
+      description: Only items carrying this tag. Empty means omitted.
       schema:
         type: string
   responses:
@@ -576,7 +625,40 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
           example:
-            message: Not found.
+            message: Document not found.
+    TooManyRequests:
+      description: |
+        Rate limit exceeded: 5 login attempts per minute (every attempt counts) on `POST /login`,
+        or 60 requests per minute on the other endpoints. Wait `Retry-After` seconds.
+      headers:
+        Retry-After:
+          description: Seconds until the limit resets.
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            message: Too Many Attempts.
+    IndexUnavailable:
+      description: |
+        The search index is down or returned a server error. The `code` is `index_unavailable`.
+        Retry later.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - type: object
+                required: [code]
+                properties:
+                  code:
+                    type: string
+                    enum: [index_unavailable]
+          example:
+            message: Search is temporarily unavailable.
+            code: index_unavailable
     ValidationError:
       description: Invalid request parameters or body.
       content:
@@ -672,9 +754,10 @@ components:
             - string
             - 'null'
           description: |
-            Either an absolute thumbnail URL (fetched with the bearer token) or, when
-            `.thalium/<system>.png` does not exist, a `data:image/png;base64,...` URI with a
-            generated thumbnail. Media-only systems usually get the `data:` form.
+            Either an absolute thumbnail URL of the form
+            `<host>/_libris/.thalium/<lowercased system>.png` (fetched with the bearer token) or,
+            whenever that file is missing, a `data:image/png;base64,...` URI with a generated
+            thumbnail. Media-only systems usually get the `data:` form.
     Document:
       type: object
       required: [id, title, system, tags, path, thumbnail, page_count, file_url]
@@ -703,15 +786,16 @@ components:
           type:
             - string
             - 'null'
-          description: Absolute thumbnail URL, fetched with the bearer token.
+          description: Absolute thumbnail URL (`<host>/_thumbnails/<md5>.png`), fetched with the bearer token.
         page_count:
           type:
             - integer
             - 'null'
+          description: Always null in this version; reserved.
         file_url:
           type: string
           format: uri
-          description: Absolute nginx URL of the file. Fetch with the bearer token, HTTP Range is supported.
+          description: Absolute nginx URL of the file (`<host>/_libris/<percent-encoded path>`). Fetch with the bearer token; HTTP Range should be supported (staging verification pending).
     SearchHit:
       type: object
       required: [document_id, title, system, tags, page, snippet]
@@ -734,7 +818,7 @@ components:
           description: Page number within the document where the match is.
         snippet:
           type: string
-          description: Matching text. Matches are wrapped in `<em>` tags.
+          description: Raw text from the PDF with matches wrapped in `<em>` tags. Do not render as HTML.
     SearchFacets:
       type: object
       required: [systems, documents]
@@ -800,7 +884,7 @@ components:
         url:
           type: string
           format: uri
-          description: Absolute nginx URL of the file. Fetch with the bearer token, HTTP Range is supported.
+          description: Absolute nginx URL of the file (`/_libris/...` or `/_maps/...`). Fetch with the bearer token; HTTP Range should be supported (staging verification pending).
         thumbnail_url:
           type:
             - string
