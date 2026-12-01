@@ -9,7 +9,7 @@ class AppleAppSiteAssociationTest extends TestCase
 {
     private const URL = '/.well-known/apple-app-site-association';
 
-    private const TEAM = 'ABCDE12345';
+    private const TEAM = 'ABCDE12345'; // pragma: allowlist secret
 
     private function configure(?string $team, array $bundles): void
     {
@@ -51,7 +51,7 @@ class AppleAppSiteAssociationTest extends TestCase
         $response = $this->get(self::URL);
 
         $response->assertStatus(200)
-            ->assertExactJson($this->expected(['ABCDE12345.com.example.thalium']));
+            ->assertExactJson($this->expected(['ABCDE12345.com.example.thalium'])); // pragma: allowlist secret
         $this->assertSame('application/json', $response->headers->get('Content-Type'));
         $this->assertEmpty($response->headers->getCookies());
         $this->assertFalse($response->headers->has('Set-Cookie'));
@@ -74,7 +74,7 @@ class AppleAppSiteAssociationTest extends TestCase
     {
         $this->configure(self::TEAM, ['com.example.thalium', 'com.example.thalium.beta']);
 
-        $ids = ['ABCDE12345.com.example.thalium', 'ABCDE12345.com.example.thalium.beta'];
+        $ids = ['ABCDE12345.com.example.thalium', 'ABCDE12345.com.example.thalium.beta']; // pragma: allowlist secret
         $response = $this->get(self::URL)->assertStatus(200);
         $response->assertExactJson($this->expected($ids));
         $this->assertSame($ids, $response->json('applinks.details.0.appIDs'));
@@ -94,7 +94,7 @@ class AppleAppSiteAssociationTest extends TestCase
 
     public function test_invalid_team_ids_are_404(): void
     {
-        foreach (['ABCDE1234', 'abcde12345', 'ABCDE123456', 'ABCDE1234-', ' BCDE12345'] as $team) {
+        foreach (['ABCDE1234', 'abcde12345', 'ABCDE123456', 'ABCDE1234-', ' BCDE12345'] as $team) { // pragma: allowlist secret
             $this->configure($team, ['com.example.thalium']);
             $this->get(self::URL)->assertStatus(404);
         }
@@ -128,7 +128,7 @@ class AppleAppSiteAssociationTest extends TestCase
         $this->configure(self::TEAM, ['nodot', 'com.example.thalium', 'has space.app', '.bad.start', 'bad.end.']);
 
         $this->get(self::URL)->assertStatus(200)
-            ->assertExactJson($this->expected(['ABCDE12345.com.example.thalium']));
+            ->assertExactJson($this->expected(['ABCDE12345.com.example.thalium'])); // pragma: allowlist secret
 
     }// end test_valid_bundle_ids_are_kept_when_mixed_with_invalid()
 

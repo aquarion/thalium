@@ -26,12 +26,12 @@ class AppLinksTest extends TestCase
 
     public function test_team_id_validation(): void
     {
-        $this->assertTrue(AppLinks::validTeamId('ABCDE12345'));
-        $this->assertTrue(AppLinks::validTeamId('0123456789'));
-        $this->assertFalse(AppLinks::validTeamId('ABCDE1234'));
-        $this->assertFalse(AppLinks::validTeamId('ABCDE123456'));
-        $this->assertFalse(AppLinks::validTeamId('abcde12345'));
-        $this->assertFalse(AppLinks::validTeamId("ABCDE12345\n"));
+        $this->assertTrue(AppLinks::validTeamId('ABCDE12345')); // pragma: allowlist secret
+        $this->assertTrue(AppLinks::validTeamId('0123456789')); // pragma: allowlist secret
+        $this->assertFalse(AppLinks::validTeamId('ABCDE1234')); // pragma: allowlist secret
+        $this->assertFalse(AppLinks::validTeamId('ABCDE123456')); // pragma: allowlist secret
+        $this->assertFalse(AppLinks::validTeamId('abcde12345')); // pragma: allowlist secret
+        $this->assertFalse(AppLinks::validTeamId("ABCDE12345\n")); // pragma: allowlist secret
         $this->assertFalse(AppLinks::validTeamId(null));
 
     }// end test_team_id_validation()
