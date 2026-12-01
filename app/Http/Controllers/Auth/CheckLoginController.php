@@ -10,7 +10,7 @@ class CheckLoginController extends Controller
 {
     public function checkLogin(Request $request)
     {
-        if (Auth::check()) {
+        if (Auth::check() || Auth::guard('sanctum')->check()) {
             return 'Yes';
         } else {
             abort(401);

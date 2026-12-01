@@ -102,3 +102,21 @@ be proven on staging (see Risks).
 2. Every Range chunk costs one auth subrequest, and with no keepalive each is
    a fresh HTTPS call to the app. Measure the open time for a large PDF in
    the iOS app (M4).
+
+## Staging acceptance
+
+Run by the repo owner after deploy (cannot run in CI). With `$T` a token from `POST /api/v1/login`:
+
+```sh
+curl -sI -H "Authorization: Bearer $T" -H "Range: bytes=0-99" "https://<staging>/_libris/<url-encoded path>"
+```
+
+Expected: `206` with a `Content-Range` header. The same request without the token returns `401`.
+
+If it returns `401` with a valid token, nginx is not forwarding `Authorization` to the auth subrequest. The fix
+is `proxy_pass_request_headers on;` (or an explicit `proxy_set_header Authorization $http_authorization;`) in
+the `/_authcheck` block, in the `autopelago` repo.
+
+Record the result here:
+
+- Result: _not yet run_

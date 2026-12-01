@@ -1,6 +1,5 @@
 <?php
 
-use App\Http\Controllers\Auth;
 use App\Http\Controllers\DebugController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\LibrisController;
@@ -24,8 +23,6 @@ use Illuminate\Support\Facades\Route;
 // });
 
 FacAuth::routes(['register' => false]);
-
-Route::get('/auth/checkLogin', [Auth\CheckLoginController::class, 'checkLogin']);
 
 Route::get('/', [LibrisController::class, 'home'])->name('home')->middleware('auth');
 

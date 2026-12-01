@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\DocumentController;
 use App\Http\Controllers\Api\LibraryController;
 use Illuminate\Support\Facades\Route;
 
@@ -13,5 +14,6 @@ Route::prefix('v1')->group(function () {
 
         Route::get('systems', [LibraryController::class, 'systems']);
         Route::get('systems/{system}/documents', [LibraryController::class, 'documents']);
+        Route::get('document', [DocumentController::class, 'show']);
     });
 });
