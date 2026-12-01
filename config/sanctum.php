@@ -44,15 +44,20 @@ return [
     | Expiration Minutes
     |--------------------------------------------------------------------------
     |
-    | This value controls the number of minutes until an issued token will be
-    | considered expired. This will override any values set in the token's
-    | "expires_at" attribute, but first-party sessions are not affected.
+    | Minutes a token stays valid, counted from its created_at. Both limits
+    | apply: a token is rejected once created_at plus this many minutes has
+    | passed OR its own "expires_at" has passed, so the earlier of the two wins.
+    | First-party sessions are not affected.
+    |
+    | Default 90 days (129600). Set SANCTUM_TOKEN_EXPIRATION to 0 or "never" to
+    | disable expiry explicitly. Any other invalid value (blank, "abc", "90d",
+    | negative, decimal, over 10 years) falls back to the default, so a typo
+    | cannot silently turn expiry off. See App\Support\TokenExpiration.
+    | Refresh with POST /api/v1/token/refresh.
     |
     */
 
-    // Minutes a token stays valid, counted from its created_at. Default 90 days; 0 = never expires.
-    // Refresh with POST /api/v1/token/refresh.
-    'expiration' => (int) env('SANCTUM_TOKEN_EXPIRATION', 60 * 24 * 90),
+    'expiration' => \App\Support\TokenExpiration::fromEnv(env('SANCTUM_TOKEN_EXPIRATION')),
 
     /*
     |--------------------------------------------------------------------------

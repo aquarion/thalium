@@ -3,6 +3,7 @@
 namespace Tests\Feature\Api;
 
 use App\Models\User;
+use App\Support\TokenExpiration;
 use Database\Factories\UserFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -76,6 +77,27 @@ class TokenExpiryTest extends TestCase
         $this->withToken($token)->getJson('/api/v1/me')->assertStatus(401);
 
     }// end test_default_config_expires_a_token_after_ninety_days()
+
+    public function test_invalid_expiration_env_fails_safe_and_still_expires_tokens(): void
+    {
+        config(['sanctum.expiration' => TokenExpiration::fromEnv('abc')]);
+        $user = $this->makeUser();
+        $old = $user->createToken('old')->plainTextToken;
+
+        Carbon::setTestNow(now()->addDays(91));
+        $fresh = $user->createToken('fresh')->plainTextToken;
+
+        $this->app['auth']->forgetGuards();
+        $this->withToken($old)->getJson('/api/v1/me')->assertStatus(401);
+        $this->app['auth']->forgetGuards();
+        $this->withToken($old)->get('/auth/checkLogin')->assertStatus(401);
+
+        $this->app['auth']->forgetGuards();
+        $this->withToken($fresh)->getJson('/api/v1/me')->assertOk();
+        $this->app['auth']->forgetGuards();
+        $this->withToken($fresh)->get('/auth/checkLogin')->assertOk();
+
+    }// end test_invalid_expiration_env_fails_safe_and_still_expires_tokens()
 
     public function test_token_with_own_expires_at_is_rejected_after_it(): void
     {
