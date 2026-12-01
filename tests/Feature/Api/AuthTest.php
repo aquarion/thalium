@@ -13,7 +13,7 @@ class AuthTest extends TestCase
 
     private function makeUser(): User
     {
-        return UserFactory::new()->create(['password' => bcrypt('secret-pass')]);
+        return UserFactory::new()->create(['password' => bcrypt('secret-pass')]); // pragma: allowlist secret
 
     }// end makeUser()
 
@@ -21,7 +21,7 @@ class AuthTest extends TestCase
     {
         $response = $this->postJson('/api/v1/login', [
             'email' => $user->email,
-            'password' => 'secret-pass',
+            'password' => 'secret-pass', // pragma: allowlist secret
             'device_name' => $device,
         ]);
         $response->assertOk();
@@ -36,7 +36,7 @@ class AuthTest extends TestCase
 
         $this->postJson('/api/v1/login', [
             'email' => $user->email,
-            'password' => 'secret-pass',
+            'password' => 'secret-pass', // pragma: allowlist secret
             'device_name' => 'iPad',
         ])
             ->assertOk()
@@ -52,7 +52,7 @@ class AuthTest extends TestCase
 
         $this->postJson('/api/v1/login', [
             'email' => $user->email,
-            'password' => 'wrong',
+            'password' => 'wrong', // pragma: allowlist secret
             'device_name' => 'iPad',
         ])
             ->assertStatus(422)
@@ -66,7 +66,7 @@ class AuthTest extends TestCase
 
         $this->postJson('/api/v1/login', [
             'email' => $user->email,
-            'password' => 'secret-pass',
+            'password' => 'secret-pass', // pragma: allowlist secret
         ])
             ->assertStatus(422)
             ->assertJsonValidationErrors('device_name');
@@ -121,7 +121,7 @@ class AuthTest extends TestCase
     {
         $user = $this->makeUser();
 
-        $this->post('/login', ['email' => $user->email, 'password' => 'secret-pass'])
+        $this->post('/login', ['email' => $user->email, 'password' => 'secret-pass']) // pragma: allowlist secret
             ->assertRedirect();
         $this->assertAuthenticatedAs($user);
 
