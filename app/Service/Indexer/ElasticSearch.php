@@ -53,6 +53,11 @@ class ElasticSearch implements IndexerInterface
             $pageNo = ($pageIndex + 1);
             set_time_limit(30);
 
+            // Blank pages keep their number but have nothing to index
+            if (trim($text) === '') {
+                continue;
+            }
+
             $params = [
                 'index' => $this->elasticSearchIndex,
                 'id' => $parser->filename.'/'.$pageNo,
