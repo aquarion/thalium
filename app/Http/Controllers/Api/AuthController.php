@@ -17,7 +17,7 @@ class AuthController extends Controller
         $credentials = $request->validate([
             'email' => ['required', 'string'],
             'password' => ['required', 'string'],
-            'device_name' => ['required', 'string'],
+            'device_name' => ['required', 'string', 'max:255'],
         ]);
 
         $user = User::where('email', $credentials['email'])->first();

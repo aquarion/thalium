@@ -73,6 +73,20 @@ class AuthTest extends TestCase
 
     }// end test_login_requires_device_name()
 
+    public function test_login_rejects_overlong_device_name(): void
+    {
+        $user = $this->makeUser();
+
+        $this->postJson('/api/v1/login', [
+            'email' => $user->email,
+            'password' => 'secret-pass', // pragma: allowlist secret
+            'device_name' => str_repeat('a', 256),
+        ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('device_name');
+
+    }// end test_login_rejects_overlong_device_name()
+
     public function test_me_requires_a_token(): void
     {
         $this->getJson('/api/v1/me')
