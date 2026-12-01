@@ -50,3 +50,13 @@ system's Maps tab, otherwise they appear only on the root **Maps** page.
 `artisan libris:update_media` (hourly) walks both trees. After deploying, its
 first run reclassifies Art rows that sit under `Maps` folders and removes
 their PDFs from Elasticsearch, so Documents counts drop to match.
+
+## API
+
+A token-authenticated JSON API lives under `/api/v1` for the native iOS app.
+`POST /api/v1/login` (email, password, `device_name`) returns a bearer token; send
+it as `Authorization: Bearer <token>` on every other request. The contract is
+`docs/api/openapi.yaml`. Library files are not served by the API: nginx serves
+them at the `file_url`/`url` addresses in the responses, and the same bearer
+token opens them (nginx asks `/auth/checkLogin`, which accepts a session or a
+Sanctum token; see `docs/api/library-file-serving.md`).
