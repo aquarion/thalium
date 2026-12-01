@@ -6,6 +6,12 @@ info:
     Token-authenticated JSON API for the Thalium native iOS app. It mirrors the
     read-only behaviour of the web UI (systems, documents, search, art, music, maps).
 
+    Implemented today: `POST /login`, `POST /logout`, `GET /me`, `GET /systems`,
+    `GET /systems/{system}/documents`, `GET /document` and `GET /search`.
+    Planned, not yet implemented (issue C7, they return a JSON 404 for now and are
+    marked `x-status: planned`): `GET /systems/{system}/art`, `/systems/{system}/music`,
+    `/systems/{system}/maps` and `GET /maps`.
+
     Conventions:
 
     - All paths are under `/api/v1`. All field names are snake_case.
@@ -126,7 +132,7 @@ paths:
                     thumbnail: https://thalium.example.com/thumbnails/dnd/phb.jpg
                   - system: Traveller
                     count: 0
-                    thumbnail: null
+                    thumbnail: data:image/png;base64,iVBORw0KGgo...
         '401':
           $ref: '#/components/responses/Unauthenticated'
   /systems/{system}/documents:
@@ -140,7 +146,9 @@ paths:
         (this mirrors the web default). With `tag` given, it is the documents carrying
         that tag. The `tags` list in the response gives the tags (with document counts)
         a client can use to descend. `counts` gives the number of items in each section
-        of the system, respecting `tag`. An unknown system returns an empty list, not 404.
+        of the system. Note the asymmetry: with `tag` omitted, `data` and `meta.total` cover
+        top-level (untagged) documents only, while `counts.documents` is the whole system's
+        document count (it is not narrowed by `tag` or by the top-level rule). An unknown system returns an empty list, not 404.
       parameters:
         - $ref: '#/components/parameters/System'
         - $ref: '#/components/parameters/Page'
@@ -174,20 +182,20 @@ paths:
                         $ref: '#/components/schemas/SectionCounts'
               example:
                 data:
-                  - id: Dungeons & Dragons/5e/Players Handbook.pdf
+                  - id: Dungeons & Dragons/5e/Rulebooks/Players Handbook.pdf
                     title: Player's Handbook
                     system: Dungeons & Dragons
-                    tags: [rulebook, 5e]
-                    path: Dungeons & Dragons/5e/Players Handbook.pdf
+                    tags: ['5e']
+                    path: Dungeons & Dragons/5e/Rulebooks/Players Handbook.pdf
                     thumbnail: https://thalium.example.com/thumbnails/dnd/phb.jpg
                     page_count: 320
-                    file_url: https://thalium.example.com/libris/Dungeons%20%26%20Dragons/5e/Players%20Handbook.pdf
+                    file_url: https://thalium.example.com/libris/Dungeons%20%26%20Dragons/5e/Rulebooks/Players%20Handbook.pdf
                 meta:
                   page: 1
                   per_page: 60
                   total: 412
                 tags:
-                  - key: rulebook
+                  - key: Rulebooks
                     doc_count: 38
                   - key: 5e
                     doc_count: 120
@@ -212,7 +220,7 @@ paths:
           description: The document id (`Document.id`), i.e. its relative library path, which contains slashes and must be URL-encoded.
           schema:
             type: string
-          example: Dungeons & Dragons/5e/Players Handbook.pdf
+          example: Dungeons & Dragons/5e/Rulebooks/Players Handbook.pdf
       responses:
         '200':
           description: The document.
@@ -221,14 +229,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/Document'
               example:
-                id: Dungeons & Dragons/5e/Players Handbook.pdf
+                id: Dungeons & Dragons/5e/Rulebooks/Players Handbook.pdf
                 title: Player's Handbook
                 system: Dungeons & Dragons
-                tags: [rulebook, 5e]
-                path: Dungeons & Dragons/5e/Players Handbook.pdf
+                tags: ['5e']
+                path: Dungeons & Dragons/5e/Rulebooks/Players Handbook.pdf
                 thumbnail: https://thalium.example.com/thumbnails/dnd/phb.jpg
                 page_count: 320
-                file_url: https://thalium.example.com/libris/Dungeons%20%26%20Dragons/5e/Players%20Handbook.pdf
+                file_url: https://thalium.example.com/libris/Dungeons%20%26%20Dragons/5e/Rulebooks/Players%20Handbook.pdf
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '404':
@@ -288,10 +296,10 @@ paths:
                         $ref: '#/components/schemas/SearchFacets'
               example:
                 data:
-                  - document_id: Dungeons & Dragons/5e/Players Handbook.pdf
+                  - document_id: Dungeons & Dragons/5e/Rulebooks/Players Handbook.pdf
                     title: Player's Handbook
                     system: Dungeons & Dragons
-                    tags: [rulebook, 5e]
+                    tags: ['5e', Rulebooks]
                     page: 241
                     snippet: 'A bright streak flashes from your pointing finger... <em>Fireball</em>'
                 meta:
@@ -303,7 +311,7 @@ paths:
                     - key: Dungeons & Dragons
                       doc_count: 41
                   documents:
-                    - key: Dungeons & Dragons/5e/Players Handbook.pdf
+                    - key: Dungeons & Dragons/5e/Rulebooks/Players Handbook.pdf
                       doc_count: 12
         '401':
           $ref: '#/components/responses/Unauthenticated'
@@ -313,8 +321,11 @@ paths:
     get:
       tags: [Media]
       operationId: listSystemArt
+      x-status: planned
       summary: Art in a system
-      description: 60 items per page, sorted by title then id. An unknown system returns an empty list, not 404.
+      description: |
+        NOT IMPLEMENTED YET (C7): planned contract, returns 404 until the media endpoints ship.
+        60 items per page, sorted by title then id. An unknown system returns an empty list, not 404.
       parameters:
         - $ref: '#/components/parameters/System'
         - $ref: '#/components/parameters/Page'
@@ -355,8 +366,10 @@ paths:
     get:
       tags: [Media]
       operationId: listSystemMusic
+      x-status: planned
       summary: Music tracks in a system
       description: |
+        NOT IMPLEMENTED YET (C7): planned contract, returns 404 until the media endpoints ship.
         200 tracks per page. Sorted by `sort` and `dir`; tracks with no value for the
         sort column always come last, whichever way it is sorted. An unknown system returns an
         empty list, not 404.
@@ -418,8 +431,10 @@ paths:
     get:
       tags: [Media]
       operationId: listSystemMaps
+      x-status: planned
       summary: Maps in a system
       description: |
+        NOT IMPLEMENTED YET (C7): planned contract, returns 404 until the media endpoints ship.
         60 items per page, sorted by title then id. Includes maps from the maps tree
         whose collection carries the system's name. An unknown system returns an empty list,
         not 404.
@@ -463,8 +478,10 @@ paths:
     get:
       tags: [Media]
       operationId: listAllMaps
+      x-status: planned
       summary: Every map, across all systems and collections
       description: |
+        NOT IMPLEMENTED YET (C7): planned contract, returns 404 until the media endpoints ship.
         60 items per page, sorted by title then id. `system` on each item is null for
         maps that belong to no system. `counts` is omitted here: it is per-system.
       parameters:
@@ -521,7 +538,8 @@ components:
       in: path
       required: true
       description: |
-        System name, URL-encoded. The literal `null` means the empty system.
+        System name, URL-encoded. A client addresses the empty system by sending the
+        literal path segment `null`; an empty segment would be a 404.
       schema:
         type: string
       example: Dungeons%20%26%20Dragons
@@ -640,7 +658,9 @@ components:
       properties:
         system:
           type: string
-          description: System name. Empty string for the empty system.
+          description: |
+            System name. Empty string for the empty system (addressed in paths as the
+            literal segment `null`, not as an empty segment, which would be a 404).
         count:
           type: integer
           description: Number of documents. 0 for systems that only have media.
@@ -648,7 +668,10 @@ components:
           type:
             - string
             - 'null'
-          description: Absolute thumbnail URL, fetched with the bearer token.
+          description: |
+            Either an absolute thumbnail URL (fetched with the bearer token) or, when
+            `.thalium/<system>.png` does not exist, a `data:image/png;base64,...` URI with a
+            generated thumbnail. Media-only systems usually get the `data:` form.
     Document:
       type: object
       required: [id, title, system, tags, path, thumbnail, page_count, file_url]
@@ -658,12 +681,16 @@ components:
           description: The document id. Always equal to `path` (a relative library path containing slashes).
         title:
           type: string
+          description: URL-decoded, as on the web.
         system:
           type: string
           description: Empty string for the empty system.
         tags:
           type: array
-          description: Document tags. The last stored tag is dropped, as on the web list.
+          description: |
+            Document tags. The last stored tag is dropped, as on the web list. Stored tags are
+            the directory names below the system, so `Sys/5e/Rulebooks/x.pdf` has stored tags
+            `[5e, Rulebooks]` and `tags: ['5e']` here.
           items:
             type: string
         path:
@@ -691,10 +718,12 @@ components:
           description: The document id (its relative library path). Matches `Document.id`; pass to `GET /document`.
         title:
           type: string
+          description: Not URL-decoded (unlike `Document.title`); mirrors the web search page.
         system:
           type: string
         tags:
           type: array
+          description: Keeps the last stored tag (unlike `Document.tags`, which drops it); mirrors the web search page.
           items:
             type: string
         page:
