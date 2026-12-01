@@ -153,7 +153,7 @@ paths:
                 data:
                   - system: Dungeons & Dragons
                     count: 412
-                    thumbnail: https://thalium.example.com/_libris/.thalium/dungeons%20%26%20dragons.png
+                    thumbnail: "https://thalium.example.com/_libris/.thalium/dungeons & dragons.png"
                   - system: Traveller
                     count: 0
                     thumbnail: data:image/png;base64,iVBORw0KGgo...
@@ -756,8 +756,10 @@ components:
           description: |
             Either an absolute thumbnail URL of the form
             `<host>/_libris/.thalium/<lowercased system>.png` (fetched with the bearer token) or,
-            whenever that file is missing, a `data:image/png;base64,...` URI with a generated
-            thumbnail. Media-only systems usually get the `data:` form.
+            whenever that file is missing (media-only systems included), a
+            `data:image/png;base64,...` URI with a generated thumbnail. Unlike `Document.file_url`,
+            this URL is NOT percent-encoded: it contains the system name as is (spaces, `&`, and
+            so on), so a client must encode the path before fetching it.
     Document:
       type: object
       required: [id, title, system, tags, path, thumbnail, page_count, file_url]
