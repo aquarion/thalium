@@ -126,7 +126,12 @@ paths:
         minutes (or until its own expiry, if that is sooner), then is rejected like any expired
         token. The app should store the new token before discarding the old one, and should
         refresh serially (one refresh at a time). A retry with the old token inside the 5
-        minutes is allowed, and mints another new token. Limited to 10 requests per minute.
+        minutes is allowed, and mints another new token. Limited to 10 requests per minute; it also
+        counts toward the general API limit of 60 requests per minute (the limits are per
+        authenticated user and use different counters).
+
+        Accepted property: a holder of a valid token can refresh it indefinitely while it stays
+        valid; only logout and a web password reset revoke tokens today.
       responses:
         '200':
           description: A new token.

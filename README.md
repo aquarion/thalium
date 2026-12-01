@@ -61,8 +61,14 @@ them at the `file_url`/`url` addresses in the responses, and the same bearer
 token opens them (nginx asks `/auth/checkLogin`, which accepts a session or a
 Sanctum token; verified on staging, see `docs/api/library-file-serving.md`).
 
-Tokens expire after 90 days (`SANCTUM_TOKEN_EXPIRATION`, in minutes); login returns the
-token's `expires_at`. `POST /api/v1/token/refresh` swaps a token for a new one with a
+Tokens expire after 90 days (`SANCTUM_TOKEN_EXPIRATION`, in minutes; `0` or `never`
+disables expiry, and any other invalid value falls back to the 90-day default); login
+returns the token's `expires_at`. `POST /api/v1/token/refresh` swaps a token for a new one with a
 fresh lifetime (the old one keeps working for 5 more minutes). Expired tokens get a JSON
-`401`, on the API and on library files alike. A web password reset revokes all of that
-user's tokens. Expired tokens are pruned daily by the scheduler.
+`401` on the API and a `401` on library files (nginx's `auth_request` sends its own 401
+response; the JSON body only comes from API routes). A web password reset revokes all of
+that user's tokens. Expired tokens are pruned daily by the scheduler.
+
+Accepted property: a holder of a valid token can refresh it indefinitely while it stays
+valid. The only revocation tools today are logging out the current token and a web password
+reset (sessions management is tracked in aquarion/thalium issue 1419).
