@@ -8,13 +8,17 @@ use App\Providers\AppServiceProvider;
 use App\Providers\HorizonServiceProvider;
 use App\Providers\LibrisServiceProvider;
 use App\Providers\RouteServiceProvider;
+use Elastic\Elasticsearch\Exception\ServerResponseException;
+use Elastic\Transport\Exception\NoNodeAvailableException;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Middleware\TrustProxies;
+use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Support\Facades\Route;
+use Psr\Http\Client\NetworkExceptionInterface;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withProviders([
@@ -54,4 +58,24 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withExceptions(function (Exceptions $exceptions) {
         $exceptions->shouldRenderJsonWhen(fn ($request) => $request->is('api/*') || $request->expectsJson());
+
+        // An Elasticsearch outage (connection failure or a 5xx answer) is a 503 for the API only.
+        // 4xx answers (ClientResponseException, e.g. a page beyond max_result_window) are left alone,
+        // and the exception is still reported; web rendering is untouched.
+        $exceptions->render(function (Throwable $e, Request $request) {
+            if (! $request->is('api/*')) {
+                return null;
+            }
+
+            if ($e instanceof ServerResponseException
+                || $e instanceof NoNodeAvailableException
+                || $e instanceof NetworkExceptionInterface) {
+                return response()->json([
+                    'message' => 'Search is temporarily unavailable.',
+                    'code' => 'index_unavailable',
+                ], 503);
+            }
+
+            return null;
+        });
     })->create();
