@@ -1,0 +1,810 @@
+openapi: 3.1.0
+info:
+  title: Thalium API
+  version: 1.0.0
+  description: |
+    Token-authenticated JSON API for the Thalium native iOS app. It mirrors the
+    read-only behaviour of the web UI (systems, documents, search, art, music, maps).
+
+    Conventions:
+
+    - All paths are under `/api/v1`. All field names are snake_case.
+    - Every operation except `POST /login` requires `Authorization: Bearer <token>`.
+    - Errors are always JSON (`Accept: application/json` is implied); an unauthenticated
+      request gets `401` JSON and is never redirected.
+    - Files are NOT served by this API. `Document.file_url`, `MediaItem.url` and
+      `MediaItem.thumbnail_url` are absolute nginx URLs. Fetch them with the same
+      bearer token. They support HTTP Range requests (`Range: bytes=...`).
+    - System names in path segments are URL-encoded. The literal system `null` means the
+      empty system (documents with no system), as on the web.
+    - List endpoints return `{"data": [...], "meta": {"page", "per_page", "total"}}`,
+      with endpoint-specific extra top-level keys. `page` is 1-based.
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+servers:
+  - url: https://thalium.example.com/api/v1
+    description: Production (replace with the real host)
+security:
+  - bearerAuth: []
+tags:
+  - name: Auth
+    description: Login, logout and the current user.
+  - name: Systems
+    description: Game systems.
+  - name: Documents
+    description: Library documents.
+  - name: Search
+    description: Full-text search.
+  - name: Media
+    description: Art, music and maps.
+paths:
+  /login:
+    post:
+      tags: [Auth]
+      operationId: login
+      summary: Exchange credentials for an API token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            example:
+              email: reader@example.com
+              password: correct horse battery staple
+              device_name: Jane's iPhone
+      responses:
+        '200':
+          description: Authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+              example:
+                token: 1|a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2
+                user:
+                  id: 1
+                  name: Jane Reader
+                  email: reader@example.com
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /logout:
+    post:
+      tags: [Auth]
+      operationId: logout
+      summary: Revoke the token used for this request
+      responses:
+        '204':
+          description: Token revoked. No body.
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+  /me:
+    get:
+      tags: [Auth]
+      operationId: getMe
+      summary: The authenticated user
+      responses:
+        '200':
+          description: The user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+              example:
+                id: 1
+                name: Jane Reader
+                email: reader@example.com
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+  /systems:
+    get:
+      tags: [Systems]
+      operationId: listSystems
+      summary: All systems
+      description: |
+        Systems with documents, plus systems that only have art or music (count 0).
+        Sorted by system name, case-insensitive. Not paginated.
+      responses:
+        '200':
+          description: The systems.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/System'
+              example:
+                data:
+                  - system: Dungeons & Dragons
+                    count: 412
+                    thumbnail: https://thalium.example.com/thumbnails/dnd/phb.jpg
+                  - system: Traveller
+                    count: 0
+                    thumbnail: null
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+  /systems/{system}/documents:
+    get:
+      tags: [Documents]
+      operationId: listSystemDocuments
+      summary: Documents in a system
+      description: |
+        60 documents per page. Documents are organised as a tag tree. With `tag` omitted,
+        the response is the top-level documents of the system, i.e. those with NO tags
+        (this mirrors the web default). With `tag` given, it is the documents carrying
+        that tag. The `tags` list in the response gives the tags (with document counts)
+        a client can use to descend. `counts` gives the number of items in each section
+        of the system, respecting `tag`. An unknown system returns an empty list, not 404.
+      parameters:
+        - $ref: '#/components/parameters/System'
+        - $ref: '#/components/parameters/Page'
+        - name: tag
+          in: query
+          description: |
+            Only documents carrying this tag. When omitted, only top-level documents
+            (those with no tags) are returned.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: A page of documents.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ListEnvelope'
+                  - type: object
+                    required: [data, tags, counts]
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Document'
+                      tags:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/TagCount'
+                      counts:
+                        $ref: '#/components/schemas/SectionCounts'
+              example:
+                data:
+                  - id: 7f3c9a
+                    title: Player's Handbook
+                    system: Dungeons & Dragons
+                    tags: [rulebook, 5e]
+                    path: Dungeons & Dragons/5e/Players Handbook.pdf
+                    thumbnail: https://thalium.example.com/thumbnails/dnd/phb.jpg
+                    page_count: 320
+                    file_url: https://thalium.example.com/libris/Dungeons%20%26%20Dragons/5e/Players%20Handbook.pdf
+                meta:
+                  page: 1
+                  per_page: 60
+                  total: 412
+                tags:
+                  - key: rulebook
+                    doc_count: 38
+                  - key: 5e
+                    doc_count: 120
+                counts:
+                  documents: 412
+                  art: 25
+                  music: 8
+                  maps: 14
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /document:
+    get:
+      tags: [Documents]
+      operationId: getDocument
+      summary: One document
+      parameters:
+        - name: id
+          in: query
+          required: true
+          description: The document id (`Document.id`).
+          schema:
+            type: string
+          example: 7f3c9a
+      responses:
+        '200':
+          description: The document.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Document'
+              example:
+                id: 7f3c9a
+                title: Player's Handbook
+                system: Dungeons & Dragons
+                tags: [rulebook, 5e]
+                path: Dungeons & Dragons/5e/Players Handbook.pdf
+                thumbnail: https://thalium.example.com/thumbnails/dnd/phb.jpg
+                page_count: 320
+                file_url: https://thalium.example.com/libris/Dungeons%20%26%20Dragons/5e/Players%20Handbook.pdf
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /search:
+    get:
+      tags: [Search]
+      operationId: search
+      summary: Full-text search over document pages
+      description: |
+        20 hits per page. `s` restricts to a system, `d` to one document (by title, as
+        returned in `facets.documents[].key`), `t` to a tag. `facets` carry the bucket
+        counts for narrowing the search further.
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: The search text.
+          schema:
+            type: string
+            minLength: 1
+          example: fireball
+        - name: s
+          in: query
+          description: Restrict to this system.
+          schema:
+            type: string
+        - name: d
+          in: query
+          description: Restrict to this document.
+          schema:
+            type: string
+        - name: t
+          in: query
+          description: Restrict to this tag.
+          schema:
+            type: string
+        - $ref: '#/components/parameters/Page'
+      responses:
+        '200':
+          description: A page of hits.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ListEnvelope'
+                  - type: object
+                    required: [data, facets]
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/SearchHit'
+                      facets:
+                        $ref: '#/components/schemas/SearchFacets'
+              example:
+                data:
+                  - document_id: 7f3c9a
+                    title: Player's Handbook
+                    system: Dungeons & Dragons
+                    tags: [rulebook, 5e]
+                    page: 241
+                    snippet: 'A bright streak flashes from your pointing finger... <em>Fireball</em>'
+                meta:
+                  page: 1
+                  per_page: 20
+                  total: 57
+                facets:
+                  systems:
+                    - key: Dungeons & Dragons
+                      doc_count: 41
+                  documents:
+                    - key: Player's Handbook
+                      doc_count: 12
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /systems/{system}/art:
+    get:
+      tags: [Media]
+      operationId: listSystemArt
+      summary: Art in a system
+      description: 60 items per page, sorted by title then id. An unknown system returns an empty list, not 404.
+      parameters:
+        - $ref: '#/components/parameters/System'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Tag'
+      responses:
+        '200':
+          description: A page of art.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaList'
+              example:
+                data:
+                  - id: 311
+                    title: Dragon Cover
+                    system: Dungeons & Dragons
+                    tags: [cover]
+                    kind: art
+                    url: https://thalium.example.com/libris/Dungeons%20%26%20Dragons/art/dragon.jpg
+                    thumbnail_url: https://thalium.example.com/thumbnails/art/311.jpg
+                meta:
+                  page: 1
+                  per_page: 60
+                  total: 25
+                tags:
+                  - key: cover
+                    doc_count: 6
+                counts:
+                  documents: 412
+                  art: 25
+                  music: 8
+                  maps: 14
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /systems/{system}/music:
+    get:
+      tags: [Media]
+      operationId: listSystemMusic
+      summary: Music tracks in a system
+      description: |
+        200 tracks per page. Sorted by `sort` and `dir`; tracks with no value for the
+        sort column always come last, whichever way it is sorted. An unknown system returns an
+        empty list, not 404.
+      parameters:
+        - $ref: '#/components/parameters/System'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Tag'
+        - name: sort
+          in: query
+          description: Sort key. An unknown value falls back to `title`.
+          schema:
+            type: string
+            enum: [track, title, artist, album, length]
+            default: title
+        - name: dir
+          in: query
+          description: Sort direction. An unknown value falls back to `asc`.
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: asc
+      responses:
+        '200':
+          description: A page of tracks.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaList'
+              example:
+                data:
+                  - id: 502
+                    title: Tavern Brawl
+                    system: Dungeons & Dragons
+                    tags: [ambient]
+                    kind: music
+                    url: https://thalium.example.com/libris/Dungeons%20%26%20Dragons/music/tavern.mp3
+                    thumbnail_url: null
+                    artist: The Bards
+                    album: Roll for Initiative
+                    duration_seconds: 187
+                    track_number: 3
+                meta:
+                  page: 1
+                  per_page: 200
+                  total: 8
+                tags:
+                  - key: ambient
+                    doc_count: 5
+                counts:
+                  documents: 412
+                  art: 25
+                  music: 8
+                  maps: 14
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /systems/{system}/maps:
+    get:
+      tags: [Media]
+      operationId: listSystemMaps
+      summary: Maps in a system
+      description: |
+        60 items per page, sorted by title then id. Includes maps from the maps tree
+        whose collection carries the system's name. An unknown system returns an empty list,
+        not 404.
+      parameters:
+        - $ref: '#/components/parameters/System'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Tag'
+      responses:
+        '200':
+          description: A page of maps.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaList'
+              example:
+                data:
+                  - id: 640
+                    title: Neverwinter
+                    system: Dungeons & Dragons
+                    tags: [city]
+                    kind: map
+                    url: https://thalium.example.com/maps/Dungeons%20%26%20Dragons/neverwinter.jpg
+                    thumbnail_url: https://thalium.example.com/thumbnails/maps/640.jpg
+                meta:
+                  page: 1
+                  per_page: 60
+                  total: 14
+                tags:
+                  - key: city
+                    doc_count: 4
+                counts:
+                  documents: 412
+                  art: 25
+                  music: 8
+                  maps: 14
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /maps:
+    get:
+      tags: [Media]
+      operationId: listAllMaps
+      summary: Every map, across all systems and collections
+      description: |
+        60 items per page, sorted by title then id. `system` on each item is null for
+        maps that belong to no system. `counts` is omitted here: it is per-system.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Tag'
+      responses:
+        '200':
+          description: A page of maps.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ListEnvelope'
+                  - type: object
+                    required: [data, tags]
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/MediaItem'
+                      tags:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/TagCount'
+              example:
+                data:
+                  - id: 640
+                    title: Neverwinter
+                    system: Dungeons & Dragons
+                    tags: [city]
+                    kind: map
+                    url: https://thalium.example.com/maps/Dungeons%20%26%20Dragons/neverwinter.jpg
+                    thumbnail_url: https://thalium.example.com/thumbnails/maps/640.jpg
+                meta:
+                  page: 1
+                  per_page: 60
+                  total: 31
+                tags:
+                  - key: city
+                    doc_count: 9
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: 'Token from `POST /login`, sent as `Authorization: Bearer <token>`.'
+  parameters:
+    System:
+      name: system
+      in: path
+      required: true
+      description: |
+        System name, URL-encoded. The literal `null` means the empty system.
+      schema:
+        type: string
+      example: Dungeons%20%26%20Dragons
+    Page:
+      name: page
+      in: query
+      description: 1-based page number.
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    Tag:
+      name: tag
+      in: query
+      description: Only items carrying this tag.
+      schema:
+        type: string
+  responses:
+    Unauthenticated:
+      description: Missing, invalid or revoked token. Always JSON, never a redirect.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            message: Unauthenticated.
+    NotFound:
+      description: The resource does not exist.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            message: Not found.
+    ValidationError:
+      description: Invalid request parameters or body.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            message: The q field is required.
+            errors:
+              q:
+                - The q field is required.
+  schemas:
+    Error:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+        errors:
+          type: object
+          description: Field name to its validation messages.
+          additionalProperties:
+            type: array
+            items:
+              type: string
+    ListMeta:
+      type: object
+      required: [page, per_page, total]
+      properties:
+        page:
+          type: integer
+          minimum: 1
+        per_page:
+          type: integer
+        total:
+          type: integer
+          minimum: 0
+    ListEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items: {}
+        meta:
+          $ref: '#/components/schemas/ListMeta'
+    LoginRequest:
+      type: object
+      required: [email, password, device_name]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+        device_name:
+          type: string
+          description: Names the token, e.g. the device model.
+    LoginResponse:
+      type: object
+      required: [token, user]
+      properties:
+        token:
+          type: string
+        user:
+          $ref: '#/components/schemas/User'
+    User:
+      type: object
+      required: [id, name, email]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+    System:
+      type: object
+      required: [system, count, thumbnail]
+      properties:
+        system:
+          type: string
+          description: System name. Empty string for the empty system.
+        count:
+          type: integer
+          description: Number of documents. 0 for systems that only have media.
+        thumbnail:
+          type:
+            - string
+            - 'null'
+          description: Absolute thumbnail URL, fetched with the bearer token.
+    Document:
+      type: object
+      required: [id, title, system, tags, path, thumbnail, page_count, file_url]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        system:
+          type: string
+          description: Empty string for the empty system.
+        tags:
+          type: array
+          description: Document tags. The last stored tag is dropped, as on the web list.
+          items:
+            type: string
+        path:
+          type: string
+          description: Path relative to the library root.
+        thumbnail:
+          type:
+            - string
+            - 'null'
+          description: Absolute thumbnail URL, fetched with the bearer token.
+        page_count:
+          type:
+            - integer
+            - 'null'
+        file_url:
+          type: string
+          format: uri
+          description: Absolute nginx URL of the file. Fetch with the bearer token, HTTP Range is supported.
+    SearchHit:
+      type: object
+      required: [document_id, title, system, tags, page, snippet]
+      properties:
+        document_id:
+          type: string
+          description: Matches `Document.id`; pass to `GET /document`.
+        title:
+          type: string
+        system:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+        page:
+          type: integer
+          description: Page number within the document where the match is.
+        snippet:
+          type: string
+          description: Matching text. Matches are wrapped in `<em>` tags.
+    SearchFacets:
+      type: object
+      required: [systems, documents]
+      properties:
+        systems:
+          type: array
+          items:
+            $ref: '#/components/schemas/Facet'
+        documents:
+          type: array
+          items:
+            $ref: '#/components/schemas/Facet'
+    Facet:
+      type: object
+      required: [key, doc_count]
+      properties:
+        key:
+          type: string
+        doc_count:
+          type: integer
+    TagCount:
+      type: object
+      required: [key, doc_count]
+      properties:
+        key:
+          type: string
+        doc_count:
+          type: integer
+          description: Number of items carrying the tag.
+    SectionCounts:
+      type: object
+      required: [documents, art, music, maps]
+      properties:
+        documents:
+          type: integer
+        art:
+          type: integer
+        music:
+          type: integer
+        maps:
+          type: integer
+    MediaItem:
+      type: object
+      required: [id, title, system, tags, kind, url, thumbnail_url]
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        system:
+          type:
+            - string
+            - 'null'
+          description: Null for maps that belong to no system.
+        tags:
+          type: array
+          items:
+            type: string
+        kind:
+          type: string
+          enum: [art, music, map]
+        url:
+          type: string
+          format: uri
+          description: Absolute nginx URL of the file. Fetch with the bearer token, HTTP Range is supported.
+        thumbnail_url:
+          type:
+            - string
+            - 'null'
+          format: uri
+        artist:
+          type:
+            - string
+            - 'null'
+          description: Music only.
+        album:
+          type:
+            - string
+            - 'null'
+          description: Music only.
+        duration_seconds:
+          type:
+            - integer
+            - 'null'
+          description: Music only.
+        track_number:
+          type:
+            - integer
+            - 'null'
+          description: Music only.
+    MediaList:
+      allOf:
+        - $ref: '#/components/schemas/ListEnvelope'
+        - type: object
+          required: [data, tags, counts]
+          properties:
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/MediaItem'
+            tags:
+              type: array
+              items:
+                $ref: '#/components/schemas/TagCount'
+            counts:
+              $ref: '#/components/schemas/SectionCounts'
