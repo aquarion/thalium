@@ -224,4 +224,27 @@ class SearchTest extends TestCase
 
     }// end searchWith()
 
+    public function test_hits_with_missing_source_fields_get_safe_defaults(): void
+    {
+        $result = $this->emptyResult();
+        $result['hits']['total']['value'] = 2;
+        $result['hits']['hits'] = [
+            ['_source' => ['path' => 'Sys/a.pdf', 'title' => 'A', 'system' => 'Sys', 'tags' => ['x']]],
+            ['_source' => ['path' => 'Sys/b.pdf', 'title' => 'B', 'system' => 'Sys', 'pageNo' => 4]],
+            ['_source' => []],
+        ];
+        $this->mockSearch($result);
+
+        $this->withToken($this->actingToken())
+            ->getJson('/api/v1/search?q=fireball')
+            ->assertOk()
+            ->assertJsonPath('data.0.page', 0)
+            ->assertJsonPath('data.1.tags', [])
+            ->assertJsonPath('data.1.page', 4)
+            ->assertJsonPath('data.2', [
+                'document_id' => '', 'title' => '', 'system' => '', 'tags' => [], 'page' => 0, 'snippet' => '',
+            ]);
+
+    }// end test_hits_with_missing_source_fields_get_safe_defaults()
+
 }// end class

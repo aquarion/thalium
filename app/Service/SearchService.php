@@ -20,9 +20,11 @@ class SearchService
      * The v8 Elasticsearch client returns a Response object, which can't be
      * referenced into; work on a plain array instead.
      *
-     * @param  mixed  $page  Passed through untouched (the web hands over the raw query value).
+     * Deliberately untyped: the web page hands over whatever the request gave
+     * (null terms, array filters, the raw page value) and it must reach
+     * searchPages unchanged.
      */
-    public function raw(string $q, string|false $system, string|false $document, string|false $tag, mixed $page, int $perPage = self::PER_PAGE): array
+    public function raw(mixed $q, mixed $system, mixed $document, mixed $tag, mixed $page, int $perPage = self::PER_PAGE): array
     {
         $result = $this->libris->searchPages($q, $system, $document, $tag, $page, $perPage);
 
@@ -42,11 +44,11 @@ class SearchService
         $result = $this->raw($q, $system, $document, $tag, $page, $perPage);
 
         $hits = array_map(fn (array $hit) => [
-            'document_id' => $hit['_source']['path'],
-            'title' => $hit['_source']['title'],
-            'system' => $hit['_source']['system'],
-            'tags' => $hit['_source']['tags'],
-            'page' => (int) $hit['_source']['pageNo'],
+            'document_id' => (string) ($hit['_source']['path'] ?? ''),
+            'title' => (string) ($hit['_source']['title'] ?? ''),
+            'system' => (string) ($hit['_source']['system'] ?? ''),
+            'tags' => $hit['_source']['tags'] ?? [],
+            'page' => (int) ($hit['_source']['pageNo'] ?? 0),
             // Matches are wrapped in <em> tags by Elasticsearch; kept as given.
             'snippet' => $hit['highlight']['attachment.content'][0] ?? '',
         ], $result['hits']['hits']);

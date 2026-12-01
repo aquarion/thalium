@@ -57,13 +57,13 @@ class LibrisSearchPageTest extends TestCase
     /**
      * Every call the controller makes is mocked: only searchPages touches the library.
      */
-    private function mockSearch(mixed $return, mixed $page, mixed $system, mixed $document, mixed $tag): void
+    private function mockSearch(mixed $return, mixed $page, mixed $system, mixed $document, mixed $tag, mixed $terms = 'x'): void
     {
-        $this->mock(LibrisInterface::class, function (MockInterface $mock) use ($return, $page, $system, $document, $tag) {
+        $this->mock(LibrisInterface::class, function (MockInterface $mock) use ($return, $page, $system, $document, $tag, $terms) {
             $mock->shouldReceive('searchPages')
                 ->once()
                 ->with(
-                    'x',
+                    Mockery::on(fn ($v) => $v === $terms),
                     Mockery::on(fn ($v) => $v === $system),
                     Mockery::on(fn ($v) => $v === $document),
                     Mockery::on(fn ($v) => $v === $tag),
@@ -154,5 +154,25 @@ class LibrisSearchPageTest extends TestCase
             $expected
         );
     }// end test_search_passes_filters_and_raw_page_and_keeps_them_in_pagination()
+
+    public function test_search_without_q_reaches_search_pages_with_null_terms(): void
+    {
+        $this->mockSearch($this->esResult(), 1, false, false, false, null);
+
+        $response = $this->get('/search')->assertOk()->assertViewIs('search');
+
+        $this->assertNull($response->viewData('query'));
+        $this->assertFalse($response->viewData('system'));
+    }// end test_search_without_q_reaches_search_pages_with_null_terms()
+
+    public function test_search_with_array_filter_passes_the_array_through_unchanged(): void
+    {
+        // The strict mock (once, array === ['a']) proves the array reached searchPages
+        // unchanged. The view then fails to build a route URL from an array system,
+        // as it always has; that pre-existing 500 is pinned, not endorsed.
+        $this->mockSearch($this->esResult(), 1, ['a'], false, false);
+
+        $this->get('/search?q=x&s[]=a')->assertServerError();
+    }// end test_search_with_array_filter_passes_the_array_through_unchanged()
 
 }// end class
