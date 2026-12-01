@@ -20,8 +20,8 @@ info:
       request gets `401` JSON and is never redirected.
     - Files are NOT served by this API. `Document.file_url`, `MediaItem.url` and
       `MediaItem.thumbnail_url` are absolute nginx URLs. Fetch them with the same
-      bearer token. nginx should accept the token and support HTTP Range requests
-      (`Range: bytes=...`) (staging verification pending; see
+      bearer token. nginx accepts the token and supports HTTP Range requests
+      (`Range: bytes=...`); verified on staging for `/_libris/` files (see
       `docs/api/library-file-serving.md`).
     - System names in path segments are URL-encoded. The literal system `null` means the
       empty system (documents with no system), as on the web.
@@ -797,7 +797,7 @@ components:
         file_url:
           type: string
           format: uri
-          description: Absolute nginx URL of the file (`<host>/_libris/<percent-encoded path>`). Fetch with the bearer token; HTTP Range should be supported (staging verification pending).
+          description: Absolute nginx URL of the file (`<host>/_libris/<percent-encoded path>`). Fetch with the bearer token; HTTP Range is supported.
     SearchHit:
       type: object
       required: [document_id, title, system, tags, page, snippet]
@@ -886,7 +886,7 @@ components:
         url:
           type: string
           format: uri
-          description: Absolute nginx URL of the file (`/_libris/...` or `/_maps/...`). Fetch with the bearer token; HTTP Range should be supported (staging verification pending).
+          description: Absolute nginx URL of the file (`/_libris/...` or `/_maps/...`). Fetch with the bearer token; HTTP Range is supported (verified on staging for `/_libris/`).
         thumbnail_url:
           type:
             - string

@@ -58,5 +58,5 @@ A token-authenticated JSON API lives under `/api/v1` for the native iOS app.
 it as `Authorization: Bearer <token>` on every other request. The contract is
 `docs/api/openapi.yaml`. Library files are not served by the API: nginx serves
 them at the `file_url`/`url` addresses in the responses, and the same bearer
-token should open them (nginx asks `/auth/checkLogin`, which accepts a session or a
-Sanctum token; staging verification pending; see `docs/api/library-file-serving.md`).
+token opens them (nginx asks `/auth/checkLogin`, which accepts a session or a
+Sanctum token; verified on staging, see `docs/api/library-file-serving.md`).

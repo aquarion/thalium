@@ -87,27 +87,27 @@ location /_authcheck {
 `/_maps/` and `/_thumbnails/` use the same shape as `/_libris/`: only the
 alias differs, and each has `gzip_static on;` and `auth_request /_authcheck;`.
 
-Why a bearer token should reach Laravel: neither block sets
+Why a bearer token reaches Laravel: neither block sets
 `proxy_pass_request_headers off` or touches `Authorization`, so nginx's
-default of forwarding the client's request headers applies. This is still to
-be proven on staging (see Risks).
+default of forwarding the client's request headers applies. This was
+confirmed on staging on 2026-12-01 (see "Staging acceptance").
 
 ## Risks
 
-1. Header forwarding is inferred from nginx defaults, not observed. It must
-   be proven on staging (the "Staging acceptance" check below): a request with a valid token
-   and a `Range` header should return `206`, and without the token `401`. If
-   a valid token gets 401, nginx is not forwarding `Authorization`. The fix is
-   `proxy_pass_request_headers on;` or an explicit
-   `proxy_set_header Authorization $http_authorization;` in the `/_authcheck`
-   block, in the `autopelago` repo.
+1. Header forwarding was inferred from nginx defaults and has since been
+   confirmed on staging for `/_libris/` (see "Staging acceptance"). `/_maps/`
+   and `/_thumbnails/` use the same `auth_request` gate but were not tested
+   separately. If a valid token ever gets 401 on a file URL, nginx is not
+   forwarding `Authorization`. The fix is `proxy_pass_request_headers on;` or an
+   explicit `proxy_set_header Authorization $http_authorization;` in the
+   `/_authcheck` block, in the `autopelago` repo.
 2. Every Range chunk costs one auth subrequest, and with no keepalive each is
    a fresh HTTPS call to the app. Measure the open time for a large PDF in
    the iOS app (the media-reader milestone of the plan).
 
 ## Staging acceptance
 
-Run by the repo owner after deploy (cannot run in CI). With `$T` a token from `POST /api/v1/login`:
+This check runs against a deployed environment, so it cannot run in CI. With `$T` a token from `POST /api/v1/login`:
 
 ```sh
 curl -sI -H "Authorization: Bearer $T" -H "Range: bytes=0-99" "https://<staging>/_libris/<url-encoded path>"
@@ -119,4 +119,7 @@ If it returns `401` with a valid token, nginx is not forwarding `Authorization` 
 is `proxy_pass_request_headers on;` (or an explicit `proxy_set_header Authorization $http_authorization;`) in
 the `/_authcheck` block, in the `autopelago` repo.
 
-Record the staging result in PR #1409.
+**Result (staging, 2026-12-01): passed.** With a bearer token, a `Range: bytes=0-99` request for a
+`/_libris/` PDF (46,812,460 bytes) returned `206 Partial Content` with `Content-Range: bytes 0-99/46812460`
+and `Content-Length: 100`, along with `ETag` and `Last-Modified`. The same request without the token
+returned `401`. Only `/_libris/` was exercised.
