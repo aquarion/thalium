@@ -1,0 +1,103 @@
+# How library files are served (C1)
+
+Decision record for the `/api/v1` iOS API. Tasks 4, 6 and 8 of
+`docs/superpowers/plans/2026-11-30-ios-api.md` follow it.
+
+## Decision
+
+Files are served by nginx, not by Laravel. nginx is fast, supports HTTP Range
+and holds no PHP workers. The API returns file URLs only and never streams
+file bytes.
+
+nginx forwards request headers to the auth subrequest by default. A client
+that sends `Authorization: Bearer <token>` therefore reaches
+`/auth/checkLogin` with that header. The fix is entirely in this repo: make
+`checkLogin` accept a Sanctum token, and do not start a session for token
+requests.
+
+## Evidence
+
+### Owner-supplied (nginx; not verifiable from this repo)
+
+The owner confirmed that files are served statically by nginx, so HTTP Range
+is supported. The vhost snippet is
+`roles/firth_laravel_app/templates/vhosts/snippets/thalium.conf.j2` in the
+`autopelago` repo, which was not readable when this was written. The owner
+pasted the `/_authcheck` block. The facts below are as supplied; the config
+blocks are summarised, not quoted verbatim.
+
+- `/_libris/` aliases `{{ laravel_apps_rpg_library_root }}/Systems/`.
+- `/_maps/` aliases `{{ laravel_apps_rpg_library_root }}/Maps/`.
+- `/_thumbnails/` aliases the app's `storage/app/thumbnails/`.
+- All three locations use `gzip_static on;` and `auth_request /_authcheck;`.
+- `/_authcheck` is `internal`. It proxies to
+  `https://<server_name>/auth/checkLogin` with `proxy_pass_request_body off`,
+  `Content-Length ""` and `X-Original-URI` set.
+- It has no `proxy_pass_request_headers off` and no `Authorization`
+  override, so the client's headers are forwarded by nginx's default.
+- It has no keepalive, so each file request makes a fresh HTTPS call back to
+  the app.
+
+### Cross-checked in this repo
+
+- Disk URLs, `config/filesystems.php`: `libris` has `url` =
+  `APP_URL/_libris` (lines 8-12), `maps` has `APP_URL/_maps` (lines 15-19) and
+  `thumbnails` has `APP_URL/_thumbnails` (lines 22-26). The thumbnails root is
+  `storage_path('app/thumbnails')` (line 24), matching the nginx alias.
+- URL building, `app/Models/MediaItem.php`, `url()` (lines 66-75): it
+  rawurlencodes each path segment and appends them to the configured disk
+  `url`, so API file URLs resolve to the nginx locations above.
+- Auth check, `app/Http/Controllers/Auth/CheckLoginController.php`,
+  `checkLogin()` (lines 11-19): it returns `'Yes'` if `Auth::check()` and
+  otherwise `abort(401)`. It only knows the default session guard today, so a
+  bearer token gets a 401.
+- Route, `routes/web.php` line 28:
+  `Route::get('/auth/checkLogin', ...)`. `bootstrap/app.php` registers
+  `routes/web.php` through `withRouting(web: ...)` (line 22), and the file's
+  header comment (lines 16-18) says routes there are in the `web` middleware
+  group, so a request to this route starts a session. That is why token
+  requests must not start one.
+
+## nginx config (owner-supplied, from the autopelago repo)
+
+Quoted exactly as the owner pasted them, from
+`roles/firth_laravel_app/templates/vhosts/snippets/thalium.conf.j2`:
+
+```nginx
+location /_libris/ {
+    alias {{ laravel_apps_rpg_library_root }}/Systems/;
+    gzip_static on;
+    auth_request /_authcheck;
+}
+```
+
+```nginx
+location /_authcheck {
+    internal;
+    proxy_pass https://{{ fla_ctx.server_name }}/auth/checkLogin;
+    proxy_pass_request_body off;
+    proxy_set_header Content-Length "";
+    proxy_set_header X-Original-URI $request_uri;
+}
+```
+
+`/_maps/` and `/_thumbnails/` use the same shape as `/_libris/`: only the
+alias differs, and each has `gzip_static on;` and `auth_request /_authcheck;`.
+
+Why a bearer token should reach Laravel: neither block sets
+`proxy_pass_request_headers off` or touches `Authorization`, so nginx's
+default of forwarding the client's request headers applies. This is still to
+be proven on staging (see Risks).
+
+## Risks
+
+1. Header forwarding is inferred from nginx defaults, not observed. It must
+   be proven on staging (plan Task 6, step 7): a request with a valid token
+   and a `Range` header should return `206`, and without the token `401`. If
+   a valid token gets 401, nginx is not forwarding `Authorization`. The fix is
+   `proxy_pass_request_headers on;` or an explicit
+   `proxy_set_header Authorization $http_authorization;` in the `/_authcheck`
+   block, in the `autopelago` repo.
+2. Every Range chunk costs one auth subrequest, and with no keepalive each is
+   a fresh HTTPS call to the app. Measure the open time for a large PDF in
+   the iOS app (M4).
