@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Auth\CheckLoginController;
+use App\Http\Controllers\WellKnown\AppleAppSiteAssociationController;
 use App\Http\Middleware\CheckForMaintenanceMode;
 use App\Http\Middleware\StartSessionUnlessBearer;
 use App\Http\Middleware\TrimStrings;
@@ -40,6 +41,10 @@ return Application::configure(basePath: dirname(__DIR__))
             // Cookie requests still get EncryptCookies + a normal session.
             Route::get('/auth/checkLogin', [CheckLoginController::class, 'checkLogin'])
                 ->middleware([EncryptCookies::class, StartSessionUnlessBearer::class]);
+
+            // Apple's association file for Universal Links. Public and deliberately middleware-free:
+            // no session, no cookie, no auth, no redirect (Apple's CDN refuses redirects).
+            Route::get('/.well-known/apple-app-site-association', AppleAppSiteAssociationController::class);
         },
     )
     ->withMiddleware(function (Middleware $middleware) {
