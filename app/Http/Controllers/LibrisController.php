@@ -4,7 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Libris\LibrisInterface;
 use App\Service\LibraryCatalog;
-use Elastic\Elasticsearch\Response\Elasticsearch;
+use App\Service\SearchService;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Log;
@@ -60,9 +60,9 @@ class LibrisController extends Controller
 
     }// end docsBySystem()
 
-    public function search(LibrisInterface $libris, Request $request): View
+    public function search(SearchService $search, Request $request): View
     {
-        $perpage = 20;
+        $perpage = SearchService::PER_PAGE;
 
         $query = $request->query('q');
         $system = $request->query('s', false);
@@ -70,13 +70,7 @@ class LibrisController extends Controller
         $tag = $request->query('t', false);
         $page = $request->query('page', 1);
 
-        $result = $libris->searchPages($query, $system, $document, $tag, $page, $perpage);
-
-        // The v8 Elasticsearch client returns a Response object, which can't
-        // be referenced into below; work on a plain array instead.
-        if ($result instanceof Elasticsearch) {
-            $result = $result->asArray();
-        }
+        $result = $search->raw($query, $system, $document, $tag, $page, $perpage);
 
         $total = $result['hits']['total']['value'];
 

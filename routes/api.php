@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\DocumentController;
 use App\Http\Controllers\Api\LibraryController;
+use App\Http\Controllers\Api\SearchController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function () {
@@ -15,5 +16,6 @@ Route::prefix('v1')->group(function () {
         Route::get('systems', [LibraryController::class, 'systems']);
         Route::get('systems/{system}/documents', [LibraryController::class, 'documents']);
         Route::get('document', [DocumentController::class, 'show']);
+        Route::get('search', [SearchController::class, 'index']);
     });
 });
