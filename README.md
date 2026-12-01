@@ -60,3 +60,9 @@ it as `Authorization: Bearer <token>` on every other request. The contract is
 them at the `file_url`/`url` addresses in the responses, and the same bearer
 token opens them (nginx asks `/auth/checkLogin`, which accepts a session or a
 Sanctum token; verified on staging, see `docs/api/library-file-serving.md`).
+
+Tokens expire after 90 days (`SANCTUM_TOKEN_EXPIRATION`, in minutes); login returns the
+token's `expires_at`. `POST /api/v1/token/refresh` swaps a token for a new one with a
+fresh lifetime (the old one keeps working for 5 more minutes). Expired tokens get a JSON
+`401`, on the API and on library files alike. A web password reset revokes all of that
+user's tokens. Expired tokens are pruned daily by the scheduler.
