@@ -23,8 +23,9 @@ The owner confirmed that files are served statically by nginx, so HTTP Range
 is supported. The vhost snippet is
 `roles/firth_laravel_app/templates/vhosts/snippets/thalium.conf.j2` in the
 `autopelago` repo, which was not readable when this was written. The owner
-pasted the `/_authcheck` block. The facts below are as supplied; the config
-blocks are summarised, not quoted verbatim.
+pasted the `/_libris/` and `/_authcheck` blocks, which are quoted verbatim in
+the "nginx config" section below. The facts below are as supplied; the
+`/_maps/` and `/_thumbnails/` locations are summarised, not quoted.
 
 - `/_libris/` aliases `{{ laravel_apps_rpg_library_root }}/Systems/`.
 - `/_maps/` aliases `{{ laravel_apps_rpg_library_root }}/Maps/`.
