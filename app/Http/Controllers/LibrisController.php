@@ -34,7 +34,8 @@ class LibrisController extends Controller
         $page = min($lastPage, max(1, (int) ($request->query('page') ?? 1)));
         $system = $catalog->normaliseSystem($system);
         // int 0 = untagged (top-level) only; any non-empty string, '0' included, filters by that tag.
-        $tag = $request->query('tag') ?? 0;
+        $tag = $request->query('tag');
+        $tag = is_string($tag) && $tag !== '' ? $tag : 0;
 
         $result = $catalog->documentsForSystem($system, $page, $perpage, $tag);
         $total = $result['total'];

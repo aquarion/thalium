@@ -2,8 +2,10 @@
 
 namespace Tests\Feature\Auth;
 
+use App\Listeners\RevokeApiTokensOnPasswordReset;
 use Database\Factories\UserFactory;
 use Illuminate\Auth\Events\PasswordReset;
+use Illuminate\Foundation\Auth\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Password;
@@ -48,5 +50,15 @@ class PasswordResetRevokesTokensTest extends TestCase
         $this->withToken($otherToken->plainTextToken)->getJson('/api/v1/me')->assertOk();
 
     }// end test_web_password_reset_revokes_all_of_that_users_tokens_only()
+
+    public function test_the_listener_fails_loudly_for_a_user_model_without_api_tokens(): void
+    {
+        $user = new class extends User {};
+
+        $this->expectException(\LogicException::class);
+
+        (new RevokeApiTokensOnPasswordReset)->handle(new PasswordReset($user));
+
+    }// end test_the_listener_fails_loudly_for_a_user_model_without_api_tokens()
 
 }// end class

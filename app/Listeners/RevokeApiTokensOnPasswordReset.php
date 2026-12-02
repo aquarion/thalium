@@ -2,6 +2,7 @@
 
 namespace App\Listeners;
 
+use App\Models\User;
 use Illuminate\Auth\Events\PasswordReset;
 
 /**
@@ -12,9 +13,12 @@ class RevokeApiTokensOnPasswordReset
 {
     public function handle(PasswordReset $event): void
     {
-        if (method_exists($event->user, 'tokens')) {
-            $event->user->tokens()->delete();
+        // Fail loudly if the password broker is ever pointed at a user model without API tokens.
+        if (! $event->user instanceof User) {
+            throw new \LogicException('Cannot revoke API tokens for '.get_debug_type($event->user));
         }
+
+        $event->user->tokens()->delete();
 
     }// end handle()
 

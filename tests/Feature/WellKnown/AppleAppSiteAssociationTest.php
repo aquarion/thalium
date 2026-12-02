@@ -3,6 +3,7 @@
 namespace Tests\Feature\WellKnown;
 
 use Illuminate\Support\Facades\Log;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class AppleAppSiteAssociationTest extends TestCase
@@ -116,7 +117,7 @@ class AppleAppSiteAssociationTest extends TestCase
 
         $this->get(self::URL)->assertStatus(404);
 
-        Log::shouldHaveReceived('warning')->twice();
+        Log::shouldHaveReceived('warning')->times(3); // one per bad id, plus the summary
         Log::shouldHaveReceived('warning')->withArgs(fn ($message) => str_contains($message, 'nodot'))->once();
         Log::shouldHaveReceived('warning')->withArgs(fn ($message) => str_contains($message, 'has space.app'))->once();
 
@@ -155,5 +156,30 @@ class AppleAppSiteAssociationTest extends TestCase
         $this->assertFalse($this->app['auth']->check());
 
     }// end test_no_session_is_started_and_guest_is_served()
+
+    public static function brokenSettings(): array
+    {
+        return [
+            'missing team id' => [null, ['com.example.thalium'], 'APPLE_TEAM_ID is missing'],
+            'invalid team id' => ['nope', ['com.example.thalium'], 'APPLE_TEAM_ID is invalid'],
+            'no bundle ids' => [self::TEAM, [], 'APPLE_APP_BUNDLE_IDS has no valid bundle id'],
+            'only invalid bundle ids' => [self::TEAM, ['bad id!'], 'APPLE_APP_BUNDLE_IDS has no valid bundle id'],
+        ];
+
+    }// end brokenSettings()
+
+    #[DataProvider('brokenSettings')]
+    public function test_a_404_logs_which_setting_is_bad_once(?string $team, array $bundles, string $expected): void
+    {
+        Log::spy();
+        $this->configure($team, $bundles);
+
+        $this->get(self::URL)->assertStatus(404);
+
+        Log::shouldHaveReceived('warning')
+            ->withArgs(fn ($message) => str_contains($message, '[AASA]') && str_contains($message, $expected))
+            ->once();
+
+    }// end test_a_404_logs_which_setting_is_bad_once()
 
 }// end class

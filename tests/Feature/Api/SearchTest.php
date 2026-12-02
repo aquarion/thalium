@@ -260,7 +260,7 @@ class SearchTest extends TestCase
         $result = $this->emptyResult();
         $result['hits']['total']['value'] = 2;
         $result['hits']['hits'] = [
-            ['_id' => 'Sys/a.pdf/1', '_source' => ['path' => 'Sys/a.pdf', 'title' => 'A']],
+            ['_id' => 'Sys/a.pdf/1', '_source' => ['path' => 'Sys/a.pdf', 'title' => 'A', 'pageNo' => 1]],
             ['_id' => 'orphan-hit', '_source' => ['title' => 'No path']],
         ];
 
@@ -309,11 +309,29 @@ class SearchTest extends TestCase
 
     }// end test_missing_aggregations_give_empty_facets()
 
+    public function test_hit_without_a_page_number_is_dropped_and_logged(): void
+    {
+        Log::spy();
+        $result = $this->emptyResult();
+        $result['hits']['total']['value'] = 2;
+        $result['hits']['hits'] = [
+            ['_id' => 'Sys/a.pdf/0', '_source' => ['path' => 'Sys/a.pdf', 'pageNo' => 0]],
+            ['_id' => 'Sys/a.pdf', '_source' => ['path' => 'Sys/a.pdf', 'title' => 'No page']],
+        ];
+
+        $out = $this->searchWith($result);
+
+        $this->assertCount(1, $out['hits']);
+        $this->assertSame(0, $out['hits'][0]['page']);
+        Log::shouldHaveReceived('warning')->once()->withArgs(fn ($message) => str_contains($message, 'Sys/a.pdf'));
+
+    }// end test_hit_without_a_page_number_is_dropped_and_logged()
+
     public function test_empty_highlight_array_gives_empty_snippet(): void
     {
         $result = $this->emptyResult();
         $result['hits']['hits'] = [
-            ['_id' => 'a', '_source' => ['path' => 'Sys/a.pdf'], 'highlight' => []],
+            ['_id' => 'a', '_source' => ['path' => 'Sys/a.pdf', 'pageNo' => 1], 'highlight' => []],
         ];
 
         $this->assertSame('', $this->searchWith($result)['hits'][0]['snippet']);
@@ -324,7 +342,7 @@ class SearchTest extends TestCase
     {
         $result = $this->emptyResult();
         $result['hits']['hits'] = [
-            ['_id' => 'a', '_source' => ['path' => 'Sys/a.pdf', 'title' => 'A%20Doc']],
+            ['_id' => 'a', '_source' => ['path' => 'Sys/a.pdf', 'title' => 'A%20Doc', 'pageNo' => 1]],
         ];
 
         $this->assertSame('A%20Doc', $this->searchWith($result)['hits'][0]['title']);
@@ -347,7 +365,7 @@ class SearchTest extends TestCase
         $result = $this->emptyResult();
         $result['hits']['total']['value'] = 2;
         $result['hits']['hits'] = [
-            ['_source' => ['path' => 'Sys/a.pdf', 'title' => 'A', 'system' => 'Sys', 'tags' => ['x']]],
+            ['_source' => ['path' => 'Sys/a.pdf', 'title' => 'A', 'system' => 'Sys', 'tags' => ['x'], 'pageNo' => 2]],
             ['_source' => ['path' => 'Sys/b.pdf', 'title' => 'B', 'system' => 'Sys', 'pageNo' => 4]],
             ['_source' => []],
         ];
@@ -356,7 +374,7 @@ class SearchTest extends TestCase
         $this->withToken($this->actingToken())
             ->getJson('/api/v1/search?q=fireball')
             ->assertOk()
-            ->assertJsonPath('data.0.page', 0)
+            ->assertJsonPath('data.0.page', 2)
             ->assertJsonPath('data.1.tags', [])
             ->assertJsonPath('data.1.page', 4)
             ->assertJsonCount(2, 'data')

@@ -452,6 +452,11 @@ class ElasticSearch implements IndexerInterface
 
     public function listDocuments($system, $page = 1, $size = 60, $tag = false)
     {
+        // An illegal value must not quietly mean "no filter".
+        if ($tag !== false && $tag !== 0 && ! (is_string($tag) && $tag !== '')) {
+            throw new \InvalidArgumentException('listDocuments $tag must be false, int 0 or a non-empty string, got '.get_debug_type($tag));
+        }
+
         $from = (($page - 1) * $size);
 
         $params = [

@@ -15,7 +15,7 @@ class DocumentController extends Controller
     public function show(Request $request, LibrisInterface $libris, LibraryCatalog $catalog): JsonResponse
     {
         $validated = $request->validate([
-            'id' => ['required', 'string'],
+            'id' => ['required', 'string', 'max:512'],
         ]);
 
         $doc = $libris->fetchDocument($validated['id']);

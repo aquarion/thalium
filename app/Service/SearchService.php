@@ -63,12 +63,19 @@ class SearchService
                 continue;
             }
 
+            // `page` is required by the contract; a page record without a number cannot be opened at a page.
+            if (! isset($hit['_source']['pageNo'])) {
+                Log::warning('[Search] Dropping hit without a page number: '.($hit['_id'] ?? '(no id)'));
+
+                continue;
+            }
+
             $hits[] = [
                 'document_id' => (string) $hit['_source']['path'],
                 'title' => (string) ($hit['_source']['title'] ?? ''),
                 'system' => (string) ($hit['_source']['system'] ?? ''),
                 'tags' => $hit['_source']['tags'] ?? [],
-                'page' => (int) ($hit['_source']['pageNo'] ?? 0),
+                'page' => (int) $hit['_source']['pageNo'],
                 // Matches are wrapped in <em> tags by Elasticsearch; kept as given.
                 'snippet' => $hit['highlight']['attachment.content'][0] ?? '',
             ];

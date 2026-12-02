@@ -144,4 +144,11 @@ class LibrisWebPagesTest extends TestCase
         $this->assertSame($last, $response->viewData('page'));
     }// end test_page_beyond_the_result_window_is_clamped_not_a_500()
 
+    public function test_array_tag_query_is_the_untagged_listing_not_a_500(): void
+    {
+        $this->mockEmptySystem(fn ($s, $p, $pp, $t) => $t === 0);
+
+        $this->get('/system/S?tag[]=x')->assertOk()->assertViewIs('systemGrid');
+    }// end test_array_tag_query_is_the_untagged_listing_not_a_500()
+
 }// end class

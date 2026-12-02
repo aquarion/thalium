@@ -87,6 +87,18 @@ class ElasticSearchPageFilterTest extends TestCase
         $this->assertCount(1, $bool['filter']);
     }
 
+    public function test_list_documents_rejects_a_tag_that_is_not_false_zero_or_a_string(): void
+    {
+        foreach ([null, '', 1, ['x'], true, 0.0] as $tag) {
+            try {
+                (new ElasticSearch)->listDocuments('S', 1, 60, $tag);
+                $this->fail('Expected InvalidArgumentException for '.var_export($tag, true));
+            } catch (\InvalidArgumentException $e) {
+                $this->assertStringContainsString('$tag', $e->getMessage());
+            }
+        }
+    }
+
     /**
      * @return array<int, mixed> the filter clauses searchPages built
      */

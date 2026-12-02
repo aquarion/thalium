@@ -190,4 +190,23 @@ class DocumentTest extends TestCase
 
     }// end test_missing_id_is_422()
 
+    public function test_id_longer_than_512_characters_is_422_and_not_fetched(): void
+    {
+        $this->mock(LibrisInterface::class)->shouldNotReceive('fetchDocument');
+        $token = $this->actingToken();
+
+        $this->withToken($token)->getJson('/api/v1/document?id='.str_repeat('a', 513))
+            ->assertStatus(422)->assertJsonValidationErrors(['id']);
+
+    }// end test_id_longer_than_512_characters_is_422_and_not_fetched()
+
+    public function test_id_of_exactly_512_characters_is_accepted(): void
+    {
+        $id = str_repeat('a', 512);
+        $this->mockLibris($this->fakeDoc($id), $id);
+
+        $this->withToken($this->actingToken())->getJson('/api/v1/document?id='.$id)->assertOk();
+
+    }// end test_id_of_exactly_512_characters_is_accepted()
+
 }// end class
