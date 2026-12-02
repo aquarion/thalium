@@ -73,4 +73,16 @@ class LibrisPaginationTest extends TestCase
         $this->assertStringNotContainsString('tag=', $html);
     }// end test_untagged_next_page_link_has_no_tag()
 
+    public function test_page_count_never_exceeds_the_reachable_last_page(): void
+    {
+        // Elasticsearch caps hits.total at 10,000 but only 166 pages of 60 are servable.
+        $this->mockTotal(10000);
+
+        $response = $this->get('/system/S')->assertOk();
+
+        $this->assertSame(166, (int) $response->viewData('pages'));
+        $this->assertSame(166, $response->viewData('pagination')->lastPage());
+        $response->assertSee('Page 1 of 166', false);
+    }// end test_page_count_never_exceeds_the_reachable_last_page()
+
 }// end class

@@ -29,11 +29,9 @@ class LibrisController extends Controller
     {
         // ConvertEmptyStringsToNull turns `?page=` / `?tag=` into null.
         // Clamped to the last page Elasticsearch will serve (index.max_result_window).
-        $page = min(
-            intdiv(SearchService::MAX_RESULT_WINDOW, 60),
-            max(1, (int) ($request->query('page') ?? 1))
-        );
         $perpage = 60;
+        $lastPage = intdiv(SearchService::MAX_RESULT_WINDOW, $perpage);
+        $page = min($lastPage, max(1, (int) ($request->query('page') ?? 1)));
         $system = $catalog->normaliseSystem($system);
         // int 0 = untagged (top-level) only; any non-empty string, '0' included, filters by that tag.
         $tag = $request->query('tag') ?? 0;
@@ -41,9 +39,10 @@ class LibrisController extends Controller
         $result = $catalog->documentsForSystem($system, $page, $perpage, $tag);
         $total = $result['total'];
 
+        // ES caps hits.total (10,000) so pages beyond $lastPage cannot be served: don't advertise them.
         $paginate = new LengthAwarePaginator(
             [],
-            $total,
+            min($total, $lastPage * $perpage),
             $perpage,
             $page,
         );
@@ -63,7 +62,7 @@ class LibrisController extends Controller
                 'counts' => $result['counts'],
                 'docs' => $result['docs'],
                 'page' => $page,
-                'pages' => ceil($total / $perpage),
+                'pages' => min($lastPage, (int) ceil($total / $perpage)),
                 'pagination' => $paginate,
             ]
         );
