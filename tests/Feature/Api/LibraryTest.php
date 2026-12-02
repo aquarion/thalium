@@ -3,11 +3,15 @@
 namespace Tests\Feature\Api;
 
 use App\Libris\LibrisInterface;
+use App\Models\MediaItem;
+use App\Service\Media\MediaKind;
 use Database\Factories\UserFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
+use Mockery;
 use Mockery\MockInterface;
+use Symfony\Component\Yaml\Yaml;
 use Tests\TestCase;
 
 class LibraryTest extends TestCase
@@ -44,6 +48,61 @@ class LibraryTest extends TestCase
         });
     }// end mockDocs()
 
+    private function media(string $path, MediaKind $kind, string $system, array $tags = []): void
+    {
+        MediaItem::create([
+            'path' => $path, 'kind' => $kind, 'system' => $system, 'tags' => $tags,
+            'title' => $path, 'mtime' => 1, 'size' => 1,
+        ]);
+    }// end media()
+
+    public function test_media_counts_come_from_media_items(): void
+    {
+        $this->login();
+        $this->media('S/a.png', MediaKind::Art, 'S');
+        $this->media('S/b.png', MediaKind::Art, 'S');
+        $this->media('S/c.mp3', MediaKind::Music, 'S');
+        $this->media('S/d.png', MediaKind::Map, 'S');
+        $this->media('S/e.png', MediaKind::Map, 'S');
+        $this->media('S/f.png', MediaKind::Map, 'S');
+        $this->media('Other/a.png', MediaKind::Art, 'Other');
+        $this->mockDocs('S', 0, 1);
+
+        $this->getJson('/api/v1/systems/S/documents')
+            ->assertOk()
+            ->assertJsonPath('counts', ['documents' => 9, 'art' => 2, 'music' => 1, 'maps' => 3]);
+    }// end test_media_counts_come_from_media_items()
+
+    public function test_tag_narrows_every_count(): void
+    {
+        $this->login();
+        $this->media('S/a.png', MediaKind::Art, 'S', ['Maps']);
+        $this->media('S/b.png', MediaKind::Art, 'S', ['Other']);
+        $this->media('S/c.mp3', MediaKind::Music, 'S', ['Maps']);
+        $this->media('S/d.mp3', MediaKind::Music, 'S', ['Other']);
+        $this->media('S/e.png', MediaKind::Map, 'S', ['Other']);
+        $this->mock(LibrisInterface::class, function (MockInterface $mock) {
+            $mock->shouldReceive('docsBySystem')->with('S', 1, 60, 'Maps')
+                ->andReturn(['hits' => ['total' => ['value' => 4], 'hits' => []]]);
+            // With a tag the count query is filtered by that tag, not left unfiltered.
+            $mock->shouldReceive('docsBySystem')->with('S', 1, 1, 'Maps')
+                ->andReturn(['hits' => ['total' => ['value' => 4], 'hits' => []]]);
+            $mock->shouldReceive('tagsForSystem')->andReturn([]);
+        });
+
+        $this->getJson('/api/v1/systems/S/documents?tag=Maps')
+            ->assertOk()
+            ->assertJsonPath('counts', ['documents' => 4, 'art' => 1, 'music' => 1, 'maps' => 0]);
+    }// end test_tag_narrows_every_count()
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function openApiSchemas(): array
+    {
+        return Yaml::parseFile(base_path('docs/api/openapi.yaml'))['components']['schemas'];
+    }// end openApiSchemas()
+
     public function test_systems_requires_auth(): void
     {
         $this->getJson('/api/v1/systems')->assertUnauthorized();
@@ -66,6 +125,13 @@ class LibraryTest extends TestCase
                 ['system' => 'S', 'count' => 4, 'thumbnail' => 'https://t.example/s.png'],
                 ['system' => 'T', 'count' => 1, 'thumbnail' => null],
             ]]);
+
+        $system = $this->openApiSchemas()['System'];
+        $first = $this->getJson('/api/v1/systems')->json('data.0');
+        foreach ($system['required'] as $key) {
+            $this->assertArrayHasKey($key, $first);
+        }
+        $this->assertEqualsCanonicalizing(array_keys($system['properties']), array_keys($first));
     }// end test_systems_lists_systems()
 
     public function test_system_documents_are_paged_60_and_report_total(): void
@@ -92,14 +158,34 @@ class LibraryTest extends TestCase
         $this->mock(LibrisInterface::class, function (MockInterface $mock) {
             $mock->shouldReceive('docsBySystem')->once()->with('S', 3, 60, 0)
                 ->andReturn(['hits' => ['total' => ['value' => 200], 'hits' => []]]);
+            $mock->shouldReceive('docsBySystem')->once()->with('S', 1, 1, false)
+                ->andReturn(['hits' => ['total' => ['value' => 200], 'hits' => []]]);
             $mock->shouldReceive('tagsForSystem')->andReturn([]);
         });
 
         $this->getJson('/api/v1/systems/S/documents?page=3')
             ->assertOk()
             ->assertJsonPath('meta.page', 3)
+            ->assertJsonPath('counts', ['documents' => 200, 'art' => 0, 'music' => 0, 'maps' => 0])
             ->assertJsonPath('data', []);
     }// end test_page_is_passed_through()
+
+    public function test_empty_tag_and_page_behave_as_omitted(): void
+    {
+        $this->login();
+        $this->mock(LibrisInterface::class, function (MockInterface $mock) {
+            $mock->shouldReceive('docsBySystem')->once()
+                ->with('S', Mockery::on(fn ($p) => $p === 1), 60, Mockery::on(fn ($t) => $t === 0))
+                ->andReturn(['hits' => ['total' => ['value' => 0], 'hits' => []]]);
+            $mock->shouldReceive('docsBySystem')->with('S', 1, 1, false)
+                ->andReturn(['hits' => ['total' => ['value' => 0], 'hits' => []]]);
+            $mock->shouldReceive('tagsForSystem')->andReturn([]);
+        });
+
+        $this->getJson('/api/v1/systems/S/documents?tag=&page=')
+            ->assertOk()
+            ->assertJsonPath('meta.page', 1);
+    }// end test_empty_tag_and_page_behave_as_omitted()
 
     public function test_system_named_null_is_the_empty_system(): void
     {
@@ -133,14 +219,18 @@ class LibraryTest extends TestCase
             ->assertOk()
             ->json();
 
+        $schemas = $this->openApiSchemas();
+        $document = $schemas['Document'];
+
         $this->assertEqualsCanonicalizing(['data', 'meta', 'tags', 'counts'], array_keys($json));
         $this->assertEqualsCanonicalizing(['page', 'per_page', 'total'], array_keys($json['meta']));
-        $this->assertEqualsCanonicalizing(
-            ['id', 'title', 'system', 'tags', 'path', 'thumbnail', 'page_count', 'file_url'],
-            array_keys($json['data'][0]),
-        );
+        // The contract's required lists and property names must match the real response.
+        $this->assertEqualsCanonicalizing(array_keys($document['properties']), array_keys($json['data'][0]));
+        foreach ($document['required'] as $key) {
+            $this->assertArrayHasKey($key, $json['data'][0]);
+        }
+        $this->assertEqualsCanonicalizing($schemas['SectionCounts']['required'], array_keys($json['counts']));
         $this->assertEqualsCanonicalizing(['key', 'doc_count'], array_keys($json['tags'][0]));
-        $this->assertEqualsCanonicalizing(['documents', 'art', 'music', 'maps'], array_keys($json['counts']));
 
         $this->assertSame(9, $json['counts']['documents']);
         $this->assertSame([
@@ -154,6 +244,22 @@ class LibraryTest extends TestCase
             'file_url' => 'https://t.example/_libris/Dungeons%20%26%20Dragons/5e/Players%20Handbook.pdf',
         ], $json['data'][0]);
     }// end test_response_matches_openapi_example_keys()
+
+    public function test_unknown_document_count_is_null_not_zero(): void
+    {
+        $this->login();
+        $this->mock(LibrisInterface::class, function (MockInterface $mock) {
+            $mock->shouldReceive('docsBySystem')->with('S', 1, 60, 0)
+                ->andReturn(['hits' => ['total' => ['value' => 0], 'hits' => []]]);
+            $mock->shouldReceive('docsBySystem')->with('S', 1, 1, false)
+                ->andThrow(new \RuntimeException('index down'));
+            $mock->shouldReceive('tagsForSystem')->andReturn([]);
+        });
+
+        $this->getJson('/api/v1/systems/S/documents')
+            ->assertOk()
+            ->assertJsonPath('counts', ['documents' => null, 'art' => 0, 'music' => 0, 'maps' => 0]);
+    }// end test_unknown_document_count_is_null_not_zero()
 
     public function test_missing_thumbnail_is_null(): void
     {

@@ -13,7 +13,7 @@ use Mockery\MockInterface;
 use Tests\TestCase;
 
 /**
- * Pins the web search page so the shared SearchService refactor cannot change it.
+ * Characterisation tests for the web search page.
  */
 class LibrisSearchPageTest extends TestCase
 {

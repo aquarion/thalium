@@ -59,6 +59,8 @@ class LibraryCatalogTest extends TestCase
         Storage::fake('libris');
 
         $libris = $this->mock(LibrisInterface::class);
+        $libris->shouldReceive('docsBySystem')->with('S', 1, 1, false)
+            ->andReturn(['hits' => ['total' => ['value' => 5], 'hits' => []]]);
         $libris->shouldReceive('docsBySystem')->with('S', 1, 60, 0)->andReturn(['hits' => [
             'total' => ['value' => 1],
             'hits' => [[
@@ -76,7 +78,7 @@ class LibraryCatalogTest extends TestCase
         $this->assertSame(['Maps'], $result['docs'][0]['tags']);
         $this->assertSame('S/Maps/My Book.pdf', $result['docs'][0]['id']);
         $this->assertSame([['key' => 'Maps', 'doc_count' => 1]], $result['tags']);
-        $this->assertSame(['documents', 'art', 'music', 'maps'], array_keys($result['counts']));
+        $this->assertSame(['documents' => 5, 'art' => 0, 'music' => 0, 'maps' => 0], $result['counts']);
     }// end test_document_name_is_url_decoded_and_last_tag_dropped()
 
     public function test_file_url_encodes_each_segment(): void

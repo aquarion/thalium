@@ -5,8 +5,12 @@ namespace Tests\Feature\Api;
 use App\Libris\LibrisInterface;
 use App\Models\User;
 use Database\Factories\UserFactory;
+use Elastic\Elasticsearch\Response\Elasticsearch;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Log;
+use Mockery;
 use Mockery\MockInterface;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class DocumentTest extends TestCase
@@ -27,6 +31,7 @@ class DocumentTest extends TestCase
         return [
             '_id' => $path,
             '_source' => [
+                'doc_type' => 'document',
                 'path' => $path,
                 'system' => 'Sys',
                 'title' => 'A%20Doc',
@@ -36,10 +41,10 @@ class DocumentTest extends TestCase
 
     }// end fakeDoc()
 
-    private function mockLibris(array|false $doc): void
+    private function mockLibris(mixed $doc, string $id = 'Sys/doc.pdf'): void
     {
-        $this->mock(LibrisInterface::class, function (MockInterface $mock) use ($doc) {
-            $mock->shouldReceive('fetchDocument')->andReturn($doc);
+        $this->mock(LibrisInterface::class, function (MockInterface $mock) use ($doc, $id) {
+            $mock->shouldReceive('fetchDocument')->once()->with($id)->andReturn($doc);
             $mock->shouldReceive('getDocThumbnail')->andReturn(false);
         });
 
@@ -71,13 +76,27 @@ class DocumentTest extends TestCase
 
     }// end test_returns_document_with_file_url()
 
-    public function test_file_url_encodes_awkward_paths(): void
+    public static function awkwardPaths(): array
     {
-        $path = 'My System/Rock & Roll #1 100%.pdf';
-        $this->mockLibris($this->fakeDoc($path));
+        $base = 'https://t.example/_libris/';
 
-        $expected = rtrim(config('filesystems.disks.libris.url'), '/').'/'
-            .implode('/', array_map('rawurlencode', explode('/', $path)));
+        return [
+            'space' => ['My System/a b.pdf', $base.'My%20System/a%20b.pdf'],
+            'ampersand' => ['R&D/x.pdf', $base.'R%26D/x.pdf'],
+            'percent' => ['S/100%.pdf', $base.'S/100%25.pdf'],
+            'hash' => ['S/#1.pdf', $base.'S/%231.pdf'],
+            'plus' => ['S/a+b.pdf', $base.'S/a%2Bb.pdf'],
+            'double space' => ['S/a  b.pdf', $base.'S/a%20%20b.pdf'],
+            'non-ascii' => ['S/café.pdf', $base.'S/caf%C3%A9.pdf'],
+        ];
+
+    }// end awkwardPaths()
+
+    #[DataProvider('awkwardPaths')]
+    public function test_file_url_encodes_awkward_paths(string $path, string $expected): void
+    {
+        config(['filesystems.disks.libris.url' => 'https://t.example/_libris']);
+        $this->mockLibris($this->fakeDoc($path), $path);
 
         $this->withToken($this->actingToken())
             ->getJson('/api/v1/document?id='.rawurlencode($path))
@@ -87,9 +106,71 @@ class DocumentTest extends TestCase
 
     }// end test_file_url_encodes_awkward_paths()
 
+    public function test_page_record_is_404_and_thumbnail_never_generated(): void
+    {
+        $page = ['_id' => 'Sys/doc.pdf/3', '_source' => ['doc_type' => 'page', 'path' => 'Sys/doc.pdf', 'pageNo' => 3]];
+        $this->mock(LibrisInterface::class, function (MockInterface $mock) use ($page) {
+            $mock->shouldReceive('fetchDocument')->once()->with('Sys/doc.pdf/3')->andReturn($page);
+            $mock->shouldNotReceive('getDocThumbnail');
+        });
+
+        $this->withToken($this->actingToken())
+            ->getJson('/api/v1/document?id='.rawurlencode('Sys/doc.pdf/3'))
+            ->assertStatus(404)
+            ->assertJsonPath('message', 'Document not found.');
+
+    }// end test_page_record_is_404_and_thumbnail_never_generated()
+
+    public function test_record_without_path_is_404_and_logged(): void
+    {
+        Log::spy();
+        $doc = ['_id' => 'Sys/nopath', '_source' => ['doc_type' => 'document', 'title' => 'X']];
+        $this->mock(LibrisInterface::class, function (MockInterface $mock) use ($doc) {
+            $mock->shouldReceive('fetchDocument')->once()->with('Sys/nopath')->andReturn($doc);
+            $mock->shouldNotReceive('getDocThumbnail');
+        });
+
+        $this->withToken($this->actingToken())
+            ->getJson('/api/v1/document?id=Sys/nopath')
+            ->assertStatus(404)
+            ->assertJsonPath('message', 'Document not found.');
+
+        Log::shouldHaveReceived('warning')->once()->withArgs(fn ($message) => str_contains($message, 'Sys/nopath'));
+
+    }// end test_record_without_path_is_404_and_logged()
+
+    public function test_missing_title_and_system_default_to_empty_strings(): void
+    {
+        $doc = ['_id' => 'a.pdf', '_source' => ['doc_type' => 'document', 'path' => 'a.pdf']];
+        $this->mockLibris($doc, 'a.pdf');
+
+        $this->withToken($this->actingToken())
+            ->getJson('/api/v1/document?id=a.pdf')
+            ->assertOk()
+            ->assertJsonPath('title', '')
+            ->assertJsonPath('system', '');
+
+    }// end test_missing_title_and_system_default_to_empty_strings()
+
+    public function test_response_object_gives_same_output_as_array(): void
+    {
+        $object = Mockery::mock(Elasticsearch::class);
+        $object->shouldReceive('asArray')->once()->andReturn($this->fakeDoc('Sys/doc.pdf'));
+        $this->mockLibris($object);
+        $fromObject = $this->withToken($this->actingToken())
+            ->getJson('/api/v1/document?id='.rawurlencode('Sys/doc.pdf'))
+            ->assertOk()
+            ->json();
+
+        $this->assertSame('Sys/doc.pdf', $fromObject['id']);
+        $this->assertSame('A Doc', $fromObject['title']);
+        $this->assertSame(['rulebook'], $fromObject['tags']);
+
+    }// end test_response_object_gives_same_output_as_array()
+
     public function test_unknown_document_is_404(): void
     {
-        $this->mockLibris(false);
+        $this->mockLibris(false, 'Nope/missing.pdf');
 
         $this->withToken($this->actingToken())
             ->getJson('/api/v1/document?id=Nope/missing.pdf')
@@ -100,7 +181,7 @@ class DocumentTest extends TestCase
 
     public function test_missing_id_is_422(): void
     {
-        $this->mockLibris(false);
+        $this->mock(LibrisInterface::class)->shouldNotReceive('fetchDocument');
 
         $this->withToken($this->actingToken())
             ->getJson('/api/v1/document')

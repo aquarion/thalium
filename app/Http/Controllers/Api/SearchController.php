@@ -13,7 +13,7 @@ class SearchController extends Controller
     {
         $validated = $request->validate([
             'q' => ['required', 'string', 'min:1'],
-            'page' => ['integer', 'min:1'],
+            'page' => ['nullable', 'integer', 'min:1'],
             's' => ['nullable', 'string'],
             'd' => ['nullable', 'string'],
             't' => ['nullable', 'string'],

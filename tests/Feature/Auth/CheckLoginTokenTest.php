@@ -118,6 +118,7 @@ class CheckLoginTokenTest extends TestCase
 
     public function test_session_cookie_with_basic_auth_header_still_passes(): void
     {
+        // A non-bearer Authorization header (e.g. nginx basic auth) must not stop the cookie session being used.
         $cookie = $this->sessionCookieFor($this->makeUser());
 
         $this->app['session.store']->flush();

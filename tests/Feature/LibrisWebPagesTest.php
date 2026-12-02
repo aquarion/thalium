@@ -12,7 +12,7 @@ use Mockery\MockInterface;
 use Tests\TestCase;
 
 /**
- * Pins the web library pages so the shared LibraryCatalog refactor cannot change them.
+ * Characterisation tests for the web library pages.
  */
 class LibrisWebPagesTest extends TestCase
 {

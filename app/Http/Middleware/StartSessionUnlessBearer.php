@@ -7,7 +7,8 @@ use Illuminate\Session\Middleware\StartSession;
 
 /**
  * Requests carrying a bearer token (the iOS app, via nginx auth_request) never
- * start a session, so every Range chunk of a file does not create session rows.
+ * start a session, so that a Range request for a file does not create a session
+ * row per chunk. Only has effect on routes that use this middleware.
  */
 class StartSessionUnlessBearer extends StartSession
 {

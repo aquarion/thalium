@@ -19,6 +19,7 @@
     <env name="MAIL_MAILER" value="array"/>
     <env name="MAPS_LIBRARY" value=""/>
     <env name="QUEUE_CONNECTION" value="sync"/>
+    <env name="SANCTUM_TOKEN_EXPIRATION" value="129600"/>
     <env name="SESSION_DRIVER" value="array"/>
     <env name="TELESCOPE_ENABLED" value="false"/>
   </php>

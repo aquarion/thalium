@@ -8,8 +8,10 @@ use App\Service\SearchService;
 use Database\Factories\UserFactory;
 use Elastic\Elasticsearch\Response\Elasticsearch;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Log;
 use Mockery;
 use Mockery\MockInterface;
+use Symfony\Component\Yaml\Yaml;
 use Tests\TestCase;
 
 class SearchTest extends TestCase
@@ -138,6 +140,23 @@ class SearchTest extends TestCase
 
     }// end test_returns_hits_with_page_and_snippet()
 
+    public function test_hit_matches_the_openapi_schema(): void
+    {
+        $this->mockSearch($this->esResult());
+        $hit = Yaml::parseFile(base_path('docs/api/openapi.yaml'))['components']['schemas']['SearchHit'];
+
+        $actual = $this->withToken($this->actingToken())
+            ->getJson('/api/v1/search?q=fireball')
+            ->assertOk()
+            ->json('data.0');
+
+        foreach ($hit['required'] as $key) {
+            $this->assertArrayHasKey($key, $actual);
+        }
+        $this->assertEqualsCanonicalizing(array_keys($hit['properties']), array_keys($actual));
+
+    }// end test_hit_matches_the_openapi_schema()
+
     public function test_filters_are_passed_through(): void
     {
         $this->mockSearch($this->emptyResult(), 'Sys', 'Sys/doc.pdf', 'rulebook', 3);
@@ -224,6 +243,94 @@ class SearchTest extends TestCase
 
     }// end searchWith()
 
+    public function test_hit_without_path_is_dropped_and_logged_but_total_is_kept(): void
+    {
+        Log::spy();
+        $result = $this->emptyResult();
+        $result['hits']['total']['value'] = 2;
+        $result['hits']['hits'] = [
+            ['_id' => 'Sys/a.pdf/1', '_source' => ['path' => 'Sys/a.pdf', 'title' => 'A']],
+            ['_id' => 'orphan-hit', '_source' => ['title' => 'No path']],
+        ];
+
+        $out = $this->searchWith($result);
+
+        $this->assertCount(1, $out['hits']);
+        $this->assertSame('Sys/a.pdf', $out['hits'][0]['document_id']);
+        $this->assertSame(2, $out['total']);
+        Log::shouldHaveReceived('warning')->once()->withArgs(fn ($message) => str_contains($message, 'orphan-hit'));
+
+    }// end test_hit_without_path_is_dropped_and_logged_but_total_is_kept()
+
+    public function test_timed_out_or_partial_shard_failure_is_logged(): void
+    {
+        Log::spy();
+        $timedOut = $this->emptyResult();
+        $timedOut['timed_out'] = true;
+        $this->searchWith($timedOut);
+
+        $failed = $this->emptyResult();
+        $failed['_shards'] = ['total' => 5, 'successful' => 4, 'failed' => 1];
+        $this->searchWith($failed);
+
+        Log::shouldHaveReceived('warning')->twice();
+
+    }// end test_timed_out_or_partial_shard_failure_is_logged()
+
+    public function test_healthy_response_logs_nothing(): void
+    {
+        Log::spy();
+        $ok = $this->emptyResult();
+        $ok['timed_out'] = false;
+        $ok['_shards'] = ['total' => 5, 'successful' => 5, 'failed' => 0];
+        $this->searchWith($ok);
+
+        Log::shouldNotHaveReceived('warning');
+
+    }// end test_healthy_response_logs_nothing()
+
+    public function test_missing_aggregations_give_empty_facets(): void
+    {
+        $out = $this->searchWith(['hits' => ['total' => ['value' => 0], 'hits' => []]]);
+
+        $this->assertSame([], $out['systems']);
+        $this->assertSame([], $out['documents']);
+
+    }// end test_missing_aggregations_give_empty_facets()
+
+    public function test_empty_highlight_array_gives_empty_snippet(): void
+    {
+        $result = $this->emptyResult();
+        $result['hits']['hits'] = [
+            ['_id' => 'a', '_source' => ['path' => 'Sys/a.pdf'], 'highlight' => []],
+        ];
+
+        $this->assertSame('', $this->searchWith($result)['hits'][0]['snippet']);
+
+    }// end test_empty_highlight_array_gives_empty_snippet()
+
+    public function test_search_title_is_not_url_decoded(): void
+    {
+        $result = $this->emptyResult();
+        $result['hits']['hits'] = [
+            ['_id' => 'a', '_source' => ['path' => 'Sys/a.pdf', 'title' => 'A%20Doc']],
+        ];
+
+        $this->assertSame('A%20Doc', $this->searchWith($result)['hits'][0]['title']);
+
+    }// end test_search_title_is_not_url_decoded()
+
+    public function test_empty_query_string_filters_and_page_mean_omitted(): void
+    {
+        $this->mockSearch($this->emptyResult(), false, false, false, 1);
+
+        $this->withToken($this->actingToken())
+            ->getJson('/api/v1/search?q=fireball&s=&d=&t=&page=')
+            ->assertOk()
+            ->assertJsonPath('meta.page', 1);
+
+    }// end test_empty_query_string_filters_and_page_mean_omitted()
+
     public function test_hits_with_missing_source_fields_get_safe_defaults(): void
     {
         $result = $this->emptyResult();
@@ -241,9 +348,8 @@ class SearchTest extends TestCase
             ->assertJsonPath('data.0.page', 0)
             ->assertJsonPath('data.1.tags', [])
             ->assertJsonPath('data.1.page', 4)
-            ->assertJsonPath('data.2', [
-                'document_id' => '', 'title' => '', 'system' => '', 'tags' => [], 'page' => 0, 'snippet' => '',
-            ]);
+            ->assertJsonCount(2, 'data')
+            ->assertJsonPath('meta.total', 2);
 
     }// end test_hits_with_missing_source_fields_get_safe_defaults()
 
