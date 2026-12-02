@@ -233,13 +233,22 @@ paths:
         An unknown system returns an empty list, not 404.
       parameters:
         - $ref: '#/components/parameters/System'
-        - $ref: '#/components/parameters/Page'
+        - name: page
+          in: query
+          description: |
+            1-based page number. Empty means omitted (page 1). At most 166: the index cannot
+            page past its 10,000-result window, so a larger value is a `422`.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 166
+            default: 1
         - name: tag
           in: query
           description: |
             Only documents carrying this tag. When omitted or empty, only top-level documents
-            (directly in the system folder) are returned. Edge case: the literal string `0`
-            (`tag=0`) applies no tag filter.
+            (directly in the system folder) are returned. Any non-empty value, including `0`,
+            filters by that tag (a folder can be named `0`).
           schema:
             type: string
       responses:
@@ -373,7 +382,16 @@ paths:
           description: Restrict to this tag.
           schema:
             type: string
-        - $ref: '#/components/parameters/Page'
+        - name: page
+          in: query
+          description: |
+            1-based page number. Empty means omitted (page 1). At most 500: the index cannot
+            page past its 10,000-result window, so a larger value is a `422`.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 1
       responses:
         '200':
           description: A page of hits.

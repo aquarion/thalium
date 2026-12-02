@@ -129,7 +129,7 @@ class MediaItem extends Model
     public static function countsForSystem(string $system, ?string $tag = null): array
     {
         $count = fn (Builder $query) => $query
-            ->when($tag, fn ($query) => $query->whereJsonContains('tags', $tag))
+            ->when($tag !== null, fn ($query) => $query->whereJsonContains('tags', $tag))
             ->count();
 
         return [
@@ -205,7 +205,7 @@ class MediaItem extends Model
     {
         return static::query()
             ->ofKind(MediaKind::Map)
-            ->when($tag, fn ($query) => $query->whereJsonContains('tags', $tag))
+            ->when($tag !== null, fn ($query) => $query->whereJsonContains('tags', $tag))
             ->orderBy('title')
             ->orderBy('id')
             ->get()

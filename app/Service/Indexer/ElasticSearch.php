@@ -499,7 +499,8 @@ class ElasticSearch implements IndexerInterface
             ],
         ];
 
-        if ($tag) {
+        // false = no filter, int 0 = untagged only, any non-empty string (including '0') = that tag.
+        if (is_string($tag) && $tag !== '') {
             $params['body']['query']['bool']['must'][] = [
                 'match' => [
                     'tags' => [

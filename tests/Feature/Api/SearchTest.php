@@ -353,4 +353,32 @@ class SearchTest extends TestCase
 
     }// end test_hits_with_missing_source_fields_get_safe_defaults()
 
+    public function test_last_page_inside_the_result_window_is_allowed(): void
+    {
+        $this->mockSearch($this->emptyResult(), false, false, false, 500);
+
+        $this->withToken($this->actingToken())->getJson('/api/v1/search?q=fireball&page=500')
+            ->assertOk()
+            ->assertJsonPath('meta.page', 500);
+
+    }// end test_last_page_inside_the_result_window_is_allowed()
+
+    public function test_page_beyond_the_result_window_is_422_and_not_queried(): void
+    {
+        $this->mock(LibrisInterface::class)->shouldNotReceive('searchPages');
+
+        $this->withToken($this->actingToken())->getJson('/api/v1/search?q=fireball&page=501')
+            ->assertStatus(422)->assertJsonValidationErrors(['page']);
+
+    }// end test_page_beyond_the_result_window_is_422_and_not_queried()
+
+    public function test_openapi_search_page_maximum_matches_the_result_window(): void
+    {
+        $params = Yaml::parseFile(base_path('docs/api/openapi.yaml'))['paths']['/search']['get']['parameters'];
+        $page = collect($params)->firstWhere('name', 'page');
+
+        $this->assertSame(intdiv(SearchService::MAX_RESULT_WINDOW, SearchService::PER_PAGE), $page['schema']['maximum']);
+
+    }// end test_openapi_search_page_maximum_matches_the_result_window()
+
 }// end class

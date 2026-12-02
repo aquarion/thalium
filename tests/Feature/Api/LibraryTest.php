@@ -269,4 +269,53 @@ class LibraryTest extends TestCase
         $this->getJson('/api/v1/systems/S/documents')->assertJsonPath('data.0.thumbnail', null);
     }// end test_missing_thumbnail_is_null()
 
+    private function mockStrictDocs(int $page, int|string $tag, int|string|false $countTag): void
+    {
+        $this->mock(LibrisInterface::class, function (MockInterface $mock) use ($page, $tag, $countTag) {
+            $mock->shouldReceive('docsBySystem')->once()
+                ->with('S', Mockery::on(fn ($v) => $v === $page), 60, Mockery::on(fn ($v) => $v === $tag))
+                ->andReturn(['hits' => ['total' => ['value' => 0], 'hits' => []]]);
+            $mock->shouldReceive('docsBySystem')->once()
+                ->with('S', 1, 1, Mockery::on(fn ($v) => $v === $countTag))
+                ->andReturn(['hits' => ['total' => ['value' => 0], 'hits' => []]]);
+            $mock->shouldReceive('tagsForSystem')->andReturn([]);
+        });
+    }// end mockStrictDocs()
+
+    public function test_tag_zero_is_a_tag_filter_for_the_string_zero(): void
+    {
+        $this->login();
+        $this->mockStrictDocs(1, '0', '0');
+
+        $this->getJson('/api/v1/systems/S/documents?tag=0')->assertOk();
+    }// end test_tag_zero_is_a_tag_filter_for_the_string_zero()
+
+    public function test_last_page_inside_the_result_window_is_allowed(): void
+    {
+        $this->login();
+        $this->mockStrictDocs(166, 0, false);
+
+        $this->getJson('/api/v1/systems/S/documents?page=166')
+            ->assertOk()
+            ->assertJsonPath('meta.page', 166);
+    }// end test_last_page_inside_the_result_window_is_allowed()
+
+    public function test_page_beyond_the_result_window_is_422_and_not_queried(): void
+    {
+        $this->login();
+        $this->mock(LibrisInterface::class)->shouldNotReceive('docsBySystem');
+
+        $this->getJson('/api/v1/systems/S/documents?page=167')
+            ->assertStatus(422)->assertJsonValidationErrors(['page']);
+    }// end test_page_beyond_the_result_window_is_422_and_not_queried()
+
+    public function test_openapi_documents_page_maximum_and_tag_note(): void
+    {
+        $spec = Yaml::parseFile(base_path('docs/api/openapi.yaml'));
+        $params = $spec['paths']['/systems/{system}/documents']['get']['parameters'];
+
+        $this->assertSame(166, collect($params)->firstWhere('name', 'page')['schema']['maximum']);
+        $this->assertStringNotContainsString('applies no tag filter', collect($params)->firstWhere('name', 'tag')['description']);
+    }// end test_openapi_documents_page_maximum_and_tag_note()
+
 }// end class

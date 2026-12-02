@@ -13,6 +13,9 @@ class SearchService
 {
     public const PER_PAGE = 20;
 
+    /** ElasticSearch's default index.max_result_window: from + size may not exceed this. */
+    public const MAX_RESULT_WINDOW = 10000;
+
     public function __construct(private readonly LibrisInterface $libris) {}// end __construct()
 
     /**

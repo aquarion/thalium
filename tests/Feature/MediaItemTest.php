@@ -97,6 +97,17 @@ class MediaItemTest extends TestCase
         $this->assertSame(['art' => 2, 'music' => 1, 'map' => 0], MediaItem::countsForSystem('S'));
     }
 
+    public function test_a_tag_named_zero_still_filters(): void
+    {
+        $this->make('S/0/a.png', MediaKind::Art, 'S', ['0']);
+        $this->make('S/Maps/b.png', MediaKind::Art, 'S', ['Maps']);
+        $this->make('S/0/m.png', MediaKind::Map, 'S', ['0']);
+        $this->make('S/Maps/n.png', MediaKind::Map, 'S', ['Maps']);
+
+        $this->assertSame(['art' => 1, 'music' => 0, 'map' => 1], MediaItem::countsForSystem('S', '0'));
+        $this->assertSame(['S/0/m.png'], MediaItem::mapGroups('0')->flatten()->pluck('path')->all());
+    }
+
     public function test_same_path_in_both_sources_makes_two_rows(): void
     {
         foreach ([MediaSource::Library, MediaSource::Maps] as $source) {

@@ -41,4 +41,48 @@ class ElasticSearchPageFilterTest extends TestCase
 
         (new ElasticSearch)->countAllPages('Sys/doc.pdf');
     }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function listDocumentsQuery(int|string|false $tag): array
+    {
+        $captured = [];
+        $client = Mockery::mock();
+        $client->shouldReceive('search')->once()->andReturnUsing(function ($params) use (&$captured) {
+            $captured = $params['body']['query']['bool'];
+
+            return ['hits' => ['hits' => []]];
+        });
+        ElasticSearchClient::swap($client);
+
+        (new ElasticSearch)->listDocuments('S', 1, 60, $tag);
+
+        return $captured;
+    }
+
+    public function test_list_documents_filters_by_the_tag_string_zero(): void
+    {
+        $bool = $this->listDocumentsQuery('0');
+
+        $this->assertSame(['match' => ['tags' => ['query' => '0', 'operator' => 'and']]], $bool['must'][1]);
+        $this->assertCount(1, $bool['filter']);
+    }
+
+    public function test_list_documents_int_zero_is_untagged_only(): void
+    {
+        $bool = $this->listDocumentsQuery(0);
+
+        $this->assertCount(1, $bool['must']);
+        $this->assertCount(2, $bool['filter']);
+        $this->assertArrayHasKey('script', $bool['filter'][1]);
+    }
+
+    public function test_list_documents_false_applies_no_tag_filter(): void
+    {
+        $bool = $this->listDocumentsQuery(false);
+
+        $this->assertCount(1, $bool['must']);
+        $this->assertCount(1, $bool['filter']);
+    }
 }

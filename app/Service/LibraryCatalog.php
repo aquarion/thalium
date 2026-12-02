@@ -91,7 +91,7 @@ class LibraryCatalog
             'total' => $total,
             // LibrisInterface::tagsForSystem takes only $system; the extra arguments are ignored.
             'tags' => $this->libris->tagsForSystem($system, $page, $perPage, $tag),
-            'counts' => $this->sections->counts($system, $tag ? (string) $tag : null, $documentCountOnFailure),
+            'counts' => $this->sections->counts($system, is_string($tag) && $tag !== '' ? $tag : null, $documentCountOnFailure),
         ];
 
     }// end documentsForSystem()

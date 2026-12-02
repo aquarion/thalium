@@ -86,4 +86,38 @@ class LibrisWebPagesTest extends TestCase
         ]], $response->viewData('docs'));
     }// end test_system_page_lists_documents_and_tags()
 
+    private function mockEmptySystem(callable $argsMatch): void
+    {
+        $this->mock(LibrisInterface::class, function (MockInterface $mock) use ($argsMatch) {
+            $mock->shouldReceive('docsBySystem')->once()->withArgs($argsMatch)
+                ->andReturn(['hits' => ['total' => ['value' => 0], 'hits' => []]]);
+            $mock->shouldReceive('docsBySystem')->with('S', 1, 1, false)
+                ->andReturn(['hits' => ['total' => ['value' => 0], 'hits' => []]]);
+            $mock->shouldReceive('tagsForSystem')->andReturn([]);
+        });
+    }// end mockEmptySystem()
+
+    public function test_empty_tag_query_is_the_untagged_listing_not_a_500(): void
+    {
+        $this->mockEmptySystem(fn ($s, $p, $pp, $t) => $s === 'S' && $p === 1 && $pp === 60 && $t === 0);
+
+        $this->get('/system/S?tag=')->assertOk()->assertViewIs('systemGrid');
+    }// end test_empty_tag_query_is_the_untagged_listing_not_a_500()
+
+    public function test_empty_page_query_is_page_one(): void
+    {
+        $this->mockEmptySystem(fn ($s, $p, $pp, $t) => $p === 1 && $t === 0);
+
+        $response = $this->get('/system/S?page=')->assertOk();
+
+        $this->assertSame(1, $response->viewData('page'));
+    }// end test_empty_page_query_is_page_one()
+
+    public function test_tag_zero_filters_by_the_string_zero(): void
+    {
+        $this->mockEmptySystem(fn ($s, $p, $pp, $t) => $t === '0');
+
+        $this->get('/system/S?tag=0')->assertOk();
+    }// end test_tag_zero_filters_by_the_string_zero()
+
 }// end class

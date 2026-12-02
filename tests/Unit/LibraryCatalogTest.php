@@ -10,6 +10,7 @@ use App\Service\Media\SystemSections;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Mockery\MockInterface;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class LibraryCatalogTest extends TestCase
@@ -90,5 +91,31 @@ class LibraryCatalogTest extends TestCase
             $this->catalog($this->mock(LibrisInterface::class))->fileUrl('A & B/100%/#xé.pdf'),
         );
     }// end test_file_url_encodes_each_segment()
+
+    /**
+     * @return array<string, array{0: int|string, 1: string|null}>
+     */
+    public static function countTagProvider(): array
+    {
+        return [
+            'string zero is a tag' => ['0', '0'],
+            'named tag' => ['Maps', 'Maps'],
+            'int zero is untagged' => [0, null],
+        ];
+    }// end countTagProvider()
+
+    #[DataProvider('countTagProvider')]
+    public function test_counts_receive_the_tag_string_or_null(int|string $tag, ?string $expected): void
+    {
+        $libris = $this->mock(LibrisInterface::class);
+        $libris->shouldReceive('docsBySystem')->with('S', 1, 60, \Mockery::on(fn ($v) => $v === $tag))
+            ->andReturn(['hits' => ['total' => ['value' => 0], 'hits' => []]]);
+        $libris->shouldReceive('tagsForSystem')->andReturn([]);
+        $libris->shouldReceive('docsBySystem')->once()
+            ->with('S', 1, 1, \Mockery::on(fn ($v) => $v === ($expected ?? false)))
+            ->andReturn(['hits' => ['total' => ['value' => 0], 'hits' => []]]);
+
+        $this->catalog($libris)->documentsForSystem('S', 1, 60, $tag);
+    }// end test_counts_receive_the_tag_string_or_null()
 
 }// end class

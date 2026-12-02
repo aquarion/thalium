@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Service\LibraryCatalog;
+use App\Service\SearchService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -30,7 +31,8 @@ class LibraryController extends Controller
     {
         $validated = $request->validate([
             // ConvertEmptyStringsToNull makes `?tag=` / `?page=` null: empty means omitted.
-            'page' => ['sometimes', 'nullable', 'integer', 'min:1'],
+            // from + size may not exceed ElasticSearch's max_result_window.
+            'page' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:'.intdiv(SearchService::MAX_RESULT_WINDOW, self::PER_PAGE)],
             'tag' => ['sometimes', 'nullable', 'string'],
         ]);
 

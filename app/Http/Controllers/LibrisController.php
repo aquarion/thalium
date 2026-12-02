@@ -27,12 +27,14 @@ class LibrisController extends Controller
 
     public function docsBySystem(LibraryCatalog $catalog, Request $request, $system, $view = 'systemGrid'): View
     {
-        $page = $request->query('page', 1);
+        // ConvertEmptyStringsToNull turns `?page=` / `?tag=` into null.
+        $page = max(1, (int) ($request->query('page') ?? 1));
         $perpage = 60;
         $system = $catalog->normaliseSystem($system);
-        $tag = $request->query('tag', 0);
+        // int 0 = untagged (top-level) only; any non-empty string, '0' included, filters by that tag.
+        $tag = $request->query('tag') ?? 0;
 
-        $result = $catalog->documentsForSystem($system, (int) $page, $perpage, $tag);
+        $result = $catalog->documentsForSystem($system, $page, $perpage, $tag);
         $total = $result['total'];
 
         $paginate = new LengthAwarePaginator(

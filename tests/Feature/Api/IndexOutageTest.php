@@ -52,7 +52,7 @@ class IndexOutageTest extends TestCase
             $mock->shouldReceive('searchPages')->andThrow(new ClientResponseException('result window is too large'));
         });
 
-        $this->getJson('/api/v1/search?q=x&page=99999')->assertStatus(500);
+        $this->getJson('/api/v1/search?q=x&page=500')->assertStatus(500);
 
     }// end test_client_error_from_elasticsearch_stays_a_500()
 

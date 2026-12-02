@@ -3,6 +3,8 @@
 namespace Tests\Unit;
 
 use App\Libris\LibrisInterface;
+use App\Models\MediaItem;
+use App\Service\Media\MediaKind;
 use App\Service\Media\SystemSections;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Mockery\MockInterface;
@@ -46,5 +48,27 @@ class SystemSectionsTest extends TestCase
         $this->assertSame(7, (new SystemSections($libris))->counts('S', null, null)['documents']);
 
     }// end test_working_count_ignores_the_fallback()
+
+    public function test_string_zero_tag_filters_documents_and_media(): void
+    {
+        MediaItem::create([
+            'path' => 'S/a.png', 'kind' => MediaKind::Art, 'system' => 'S', 'tags' => ['0'],
+            'title' => 'A', 'mtime' => 1, 'size' => 1,
+        ]);
+        MediaItem::create([
+            'path' => 'S/b.png', 'kind' => MediaKind::Art, 'system' => 'S', 'tags' => ['x'],
+            'title' => 'B', 'mtime' => 1, 'size' => 1,
+        ]);
+        $libris = $this->mock(LibrisInterface::class);
+        $libris->shouldReceive('docsBySystem')->once()
+            ->with('S', 1, 1, \Mockery::on(fn ($v) => $v === '0'))
+            ->andReturn(['hits' => ['total' => ['value' => 3], 'hits' => []]]);
+
+        $counts = (new SystemSections($libris))->counts('S', '0');
+
+        $this->assertSame(3, $counts['documents']);
+        $this->assertSame(1, $counts['art']);
+
+    }// end test_string_zero_tag_filters_documents_and_media()
 
 }// end class
