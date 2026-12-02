@@ -87,12 +87,17 @@ class LibrisWebPagesTest extends TestCase
         ]], $response->viewData('docs'));
     }// end test_system_page_lists_documents_and_tags()
 
-    private function mockEmptySystem(callable $argsMatch): void
+    /**
+     * @param  string|false  $countTag  the tag the section-count call must receive, compared strictly
+     *                                  ('0' is not false: Mockery's with() would treat them as equal)
+     */
+    private function mockEmptySystem(callable $argsMatch, string|false $countTag = false): void
     {
-        $this->mock(LibrisInterface::class, function (MockInterface $mock) use ($argsMatch) {
+        $this->mock(LibrisInterface::class, function (MockInterface $mock) use ($argsMatch, $countTag) {
             $mock->shouldReceive('docsBySystem')->once()->withArgs($argsMatch)
                 ->andReturn(['hits' => ['total' => ['value' => 0], 'hits' => []]]);
-            $mock->shouldReceive('docsBySystem')->with('S', 1, 1, false)
+            $mock->shouldReceive('docsBySystem')->once()
+                ->with('S', 1, 1, \Mockery::on(fn ($tag) => $tag === $countTag))
                 ->andReturn(['hits' => ['total' => ['value' => 0], 'hits' => []]]);
             $mock->shouldReceive('tagsForSystem')->andReturn([]);
         });
@@ -116,7 +121,7 @@ class LibrisWebPagesTest extends TestCase
 
     public function test_tag_zero_filters_by_the_string_zero(): void
     {
-        $this->mockEmptySystem(fn ($s, $p, $pp, $t) => $t === '0');
+        $this->mockEmptySystem(fn ($s, $p, $pp, $t) => $t === '0', '0');
 
         $this->get('/system/S?tag=0')->assertOk();
     }// end test_tag_zero_filters_by_the_string_zero()

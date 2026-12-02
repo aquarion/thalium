@@ -28,7 +28,10 @@ class TagZeroViewsTest extends TestCase
         Storage::fake('maps');
 
         $this->mock(LibrisInterface::class, function (MockInterface $mock) {
-            $mock->shouldReceive('docsBySystem')->andReturn(['hits' => ['total' => ['value' => 0], 'hits' => []]]);
+            // Strict: the tag is 0 (untagged page), false (untagged count) or the string '0' - never loosely equal.
+            $mock->shouldReceive('docsBySystem')
+                ->with('S', \Mockery::any(), \Mockery::any(), \Mockery::on(fn ($t) => in_array($t, [0, false, '0'], true)))
+                ->andReturn(['hits' => ['total' => ['value' => 0], 'hits' => []]]);
             $mock->shouldReceive('tagsForSystem')->andReturn([]);
             $mock->shouldReceive('systems')->andReturn([]);
             $mock->shouldReceive('getSystemThumbnail')->andReturn('data:image/png;base64,AA==');
