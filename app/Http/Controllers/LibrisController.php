@@ -49,6 +49,10 @@ class LibrisController extends Controller
         );
 
         $paginate->setPath(url()->current());
+        // Keep an active tag filter on the page links (the string '0' is a tag; int 0 is "untagged").
+        if (is_string($tag) && $tag !== '') {
+            $paginate->appends(['tag' => $tag]);
+        }
 
         return view(
             $view,
