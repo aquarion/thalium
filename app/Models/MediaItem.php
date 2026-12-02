@@ -168,7 +168,7 @@ class MediaItem extends Model
     /**
      * Tag => number of items of this kind in the system, sorted by tag.
      *
-     * @return array<string,int>
+     * @return array<int|string,int> tag => count; PHP turns a tag like "0" into the int key 0, so compare keys as strings
      */
     public static function tagCounts(MediaKind $kind, string $system): array
     {
@@ -187,7 +187,7 @@ class MediaItem extends Model
     /**
      * Tag => number of maps carrying it, across every system and collection.
      *
-     * @return array<string,int>
+     * @return array<int|string,int> tag => count; PHP turns a tag like "0" into the int key 0, so compare keys as strings
      */
     public static function mapTagCounts(): array
     {
@@ -216,7 +216,7 @@ class MediaItem extends Model
 
     /**
      * @param  iterable<array<string>>  $lists
-     * @return array<string,int>
+     * @return array<int|string,int> tag => count; PHP turns a tag like "0" into the int key 0, so compare keys as strings
      */
     private static function countTags(iterable $lists): array
     {

@@ -9,7 +9,7 @@
 <nav aria-label="breadcrumb">
   <ol class="breadcrumb">
     <li class="breadcrumb-item" aria-current="page"><a href="{{ route("home") }}">Systems</a></li>
-    @if ($tag)
+    @if (is_string($tag) && $tag !== '')
       <li class="breadcrumb-item" aria-current="page"> <a href="{{ route("system.index", ['system' => $system ])}}" data-section-link>{{ $system }} </a></li>
       <li class="breadcrumb-item active" aria-current="page"> Tag: {{ $tag }} </li>
     @else
