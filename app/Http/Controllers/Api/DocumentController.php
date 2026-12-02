@@ -45,7 +45,7 @@ class DocumentController extends Controller
             'system' => $source['system'] ?? '',
             'tags' => $tags,
             'path' => $source['path'],
-            'thumbnail' => $libris->getDocThumbnail($doc) ?: null,
+            'thumbnail' => $catalog->thumbnailFor($doc) ?: null,
             // The index stores no page count, so this is always null for now.
             'page_count' => null,
             'file_url' => $catalog->fileUrl($source['path']),

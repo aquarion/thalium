@@ -5,6 +5,7 @@ namespace App\Service;
 use App\Libris\LibrisInterface;
 use App\Models\MediaItem;
 use App\Service\Media\SystemSections;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 
 /**
@@ -72,17 +73,24 @@ class LibraryCatalog
 
         $docs = [];
         foreach ($documents['hits']['hits'] as $doc) {
+            $source = $doc['_source'] ?? [];
+            if (empty($source['path'])) {
+                Log::warning('[LibraryCatalog] Document record has no path: '.($doc['_id'] ?? '?'));
+
+                continue;
+            }
+
             // The last stored tag (the immediate parent folder) is dropped, to match the web list.
-            $tags = $doc['_source']['tags'];
+            $tags = $source['tags'] ?? [];
             array_pop($tags);
 
             $docs[] = [
                 'id' => $doc['_id'],
-                'name' => urldecode($doc['_source']['title']),
-                'path' => $doc['_source']['path'],
-                'thumbnail' => $this->libris->getDocThumbnail($doc),
+                'name' => urldecode($source['title'] ?? ''),
+                'path' => $source['path'],
+                'thumbnail' => $this->thumbnailFor($doc),
                 'tags' => $tags,
-                'download' => Storage::disk('libris')->url($doc['_source']['path']),
+                'download' => Storage::disk('libris')->url($source['path']),
             ];
         }
 
@@ -95,6 +103,24 @@ class LibraryCatalog
         ];
 
     }// end documentsForSystem()
+
+    /**
+     * A document's thumbnail URL, or false when it has none or could not be produced.
+     *
+     * Resolving may generate the thumbnail on the fly; one bad document (corrupt PDF, unwritable
+     * disk, missing file) must not fail a page that lists dozens of them.
+     */
+    public function thumbnailFor(array $doc): string|false
+    {
+        try {
+            return $this->libris->getDocThumbnail($doc) ?: false;
+        } catch (\Throwable $e) {
+            Log::warning('[LibraryCatalog] Thumbnail failed for '.($doc['_id'] ?? '?').' ('.($doc['_source']['path'] ?? '?').'): '.$e->getMessage(), ['exception' => $e]);
+
+            return false;
+        }
+
+    }// end thumbnailFor()
 
     /**
      * Absolute URL of a library file; each path segment is encoded, as MediaItem::url() does.
