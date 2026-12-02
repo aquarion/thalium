@@ -4,6 +4,7 @@ namespace Tests\Unit;
 
 use App\Facades\Elasticsearch as ElasticSearchClient;
 use App\Service\Indexer\ElasticSearch;
+use App\Service\ParserService;
 use Mockery;
 use Tests\TestCase;
 
@@ -120,5 +121,48 @@ class ElasticSearchPageFilterTest extends TestCase
         foreach ([false, null, ''] as $tag) {
             $this->assertSame([], $this->searchPagesFilter($tag));
         }
+    }
+
+    /**
+     * @param  list<string>  $pages
+     * @return list<array> the params of each index() call
+     */
+    private function indexedPages(array $pages): array
+    {
+        $parser = Mockery::mock(ParserService::class)->makePartial();
+        $parser->filename = 'Sys/doc.pdf';
+        $parser->system = 'Sys';
+        $parser->tags = ['t'];
+        $parser->title = 'Doc';
+        $parser->shouldReceive('getPageCount')->andReturn(count($pages));
+        $parser->shouldReceive('getPages')->andReturn($pages);
+
+        $indexed = [];
+        $client = Mockery::mock();
+        $client->shouldReceive('index')->andReturnUsing(function ($params) use (&$indexed) {
+            $indexed[] = $params;
+
+            return [];
+        });
+        ElasticSearchClient::swap($client);
+
+        (new ElasticSearch)->indexPages($parser);
+
+        return $indexed;
+    }
+
+    public function test_index_pages_skips_blank_pages_but_keeps_the_numbering(): void
+    {
+        $indexed = $this->indexedPages(['a', '', 'c']);
+
+        $this->assertSame(['Sys/doc.pdf/1', 'Sys/doc.pdf/3'], array_column($indexed, 'id'));
+        $this->assertSame([1, 3], array_column(array_column($indexed, 'body'), 'pageNo'));
+    }
+
+    public function test_index_pages_skips_whitespace_only_pages(): void
+    {
+        $indexed = $this->indexedPages(["  \n\t ", 'b']);
+
+        $this->assertSame(['Sys/doc.pdf/2'], array_column($indexed, 'id'));
     }
 }

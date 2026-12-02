@@ -182,4 +182,18 @@ class TokenRefreshTest extends TestCase
 
     }// end test_refresh_has_its_own_throttle_key_separate_from_login()
 
+    public function test_refresh_copies_the_abilities_of_the_old_token(): void
+    {
+        $user = $this->makeUser();
+        $old = $user->createToken('iPad', ['read'])->plainTextToken;
+
+        $response = $this->withToken($old)->postJson('/api/v1/token/refresh')->assertOk();
+
+        $new = PersonalAccessToken::findToken($response->json('token'));
+        $this->assertSame(['read'], $new->abilities);
+        $this->assertTrue($new->can('read'));
+        $this->assertFalse($new->can('write'));
+        $this->assertSame('iPad', $new->name);
+
+    }// end test_refresh_copies_the_abilities_of_the_old_token()
 }// end class

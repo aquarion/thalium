@@ -170,6 +170,17 @@ class SearchTest extends TestCase
 
     }// end test_filters_are_passed_through()
 
+    public function test_tag_zero_is_passed_as_the_string_zero(): void
+    {
+        // A folder can be named `0`: the filter must reach the index as the string '0', not as "no filter".
+        $this->mockSearch($this->emptyResult(), false, false, '0', 1);
+
+        $this->withToken($this->actingToken())
+            ->getJson('/api/v1/search?q=fireball&t=0')
+            ->assertOk();
+
+    }// end test_tag_zero_is_passed_as_the_string_zero()
+
     public function test_missing_q_is_422_and_not_queried(): void
     {
         $this->mock(LibrisInterface::class)->shouldNotReceive('searchPages');

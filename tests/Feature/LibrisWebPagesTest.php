@@ -56,7 +56,7 @@ class LibrisWebPagesTest extends TestCase
     public function test_system_page_lists_documents_and_tags(): void
     {
         $this->mock(LibrisInterface::class, function (MockInterface $mock) {
-            $mock->shouldReceive('docsBySystem')->with('S', 1, 60, 0)->andReturn(['hits' => [
+            $mock->shouldReceive('docsBySystem')->with('S', 1, 60, \Mockery::on(fn ($t) => $t === 0))->andReturn(['hits' => [
                 'total' => ['value' => 1],
                 'hits' => [[
                     '_id' => 'S/Maps/My%20Book.pdf',
@@ -67,6 +67,9 @@ class LibrisWebPagesTest extends TestCase
                     ],
                 ]],
             ]]);
+            // SystemSections counts the whole system: the unfiltered query (false), not the untagged one (0).
+            $mock->shouldReceive('docsBySystem')->once()->with('S', 1, 1, \Mockery::on(fn ($t) => $t === false))
+                ->andReturn(['hits' => ['total' => ['value' => 7], 'hits' => []]]);
             $mock->shouldReceive('getDocThumbnail')->andReturn('http://thumbs/x.png');
             $mock->shouldReceive('tagsForSystem')->with('S', 1, 60, 0)->andReturn([
                 ['key' => 'Maps', 'doc_count' => 4],
@@ -85,6 +88,10 @@ class LibrisWebPagesTest extends TestCase
             'tags' => ['Maps'],
             'download' => Storage::disk('libris')->url('S/Maps/My Book.pdf'),
         ]], $response->viewData('docs'));
+        $this->assertSame(
+            ['documents' => 7, 'art' => 0, 'music' => 0, 'maps' => 0],
+            $response->viewData('counts'),
+        );
     }// end test_system_page_lists_documents_and_tags()
 
     /**

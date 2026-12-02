@@ -38,10 +38,11 @@ class LibraryTest extends TestCase
     private function mockDocs(string $system, int|string $tag, int $total = 1, array $hits = [], $thumb = 'https://t.example/_thumbnails/a.png'): MockInterface
     {
         return $this->mock(LibrisInterface::class, function (MockInterface $mock) use ($system, $tag, $total, $hits, $thumb) {
-            $mock->shouldReceive('docsBySystem')->once()->with($system, 1, 60, $tag)
+            $mock->shouldReceive('docsBySystem')->once()
+                ->with($system, 1, 60, Mockery::on(fn ($v) => $v === $tag))
                 ->andReturn(['hits' => ['total' => ['value' => $total], 'hits' => $hits]]);
             // SystemSections asks for the unfiltered-by-top-level document count.
-            $mock->shouldReceive('docsBySystem')->with($system, 1, 1, $tag ?: false)
+            $mock->shouldReceive('docsBySystem')->with($system, 1, 1, Mockery::on(fn ($v) => $v === ($tag ?: false)))
                 ->andReturn(['hits' => ['total' => ['value' => 9], 'hits' => []]]);
             $mock->shouldReceive('getDocThumbnail')->andReturn($thumb);
             $mock->shouldReceive('tagsForSystem')->andReturn([['key' => 'Maps', 'doc_count' => 3]]);
@@ -82,10 +83,10 @@ class LibraryTest extends TestCase
         $this->media('S/d.mp3', MediaKind::Music, 'S', ['Other']);
         $this->media('S/e.png', MediaKind::Map, 'S', ['Other']);
         $this->mock(LibrisInterface::class, function (MockInterface $mock) {
-            $mock->shouldReceive('docsBySystem')->with('S', 1, 60, 'Maps')
+            $mock->shouldReceive('docsBySystem')->with('S', 1, 60, Mockery::on(fn ($v) => $v === 'Maps'))
                 ->andReturn(['hits' => ['total' => ['value' => 4], 'hits' => []]]);
             // With a tag the count query is filtered by that tag, not left unfiltered.
-            $mock->shouldReceive('docsBySystem')->with('S', 1, 1, 'Maps')
+            $mock->shouldReceive('docsBySystem')->with('S', 1, 1, Mockery::on(fn ($v) => $v === 'Maps'))
                 ->andReturn(['hits' => ['total' => ['value' => 4], 'hits' => []]]);
             $mock->shouldReceive('tagsForSystem')->andReturn([]);
         });
@@ -156,9 +157,9 @@ class LibraryTest extends TestCase
     {
         $this->login();
         $this->mock(LibrisInterface::class, function (MockInterface $mock) {
-            $mock->shouldReceive('docsBySystem')->once()->with('S', 3, 60, 0)
+            $mock->shouldReceive('docsBySystem')->once()->with('S', 3, 60, Mockery::on(fn ($v) => $v === 0))
                 ->andReturn(['hits' => ['total' => ['value' => 200], 'hits' => []]]);
-            $mock->shouldReceive('docsBySystem')->once()->with('S', 1, 1, false)
+            $mock->shouldReceive('docsBySystem')->once()->with('S', 1, 1, Mockery::on(fn ($v) => $v === false))
                 ->andReturn(['hits' => ['total' => ['value' => 200], 'hits' => []]]);
             $mock->shouldReceive('tagsForSystem')->andReturn([]);
         });
@@ -177,7 +178,7 @@ class LibraryTest extends TestCase
             $mock->shouldReceive('docsBySystem')->once()
                 ->with('S', Mockery::on(fn ($p) => $p === 1), 60, Mockery::on(fn ($t) => $t === 0))
                 ->andReturn(['hits' => ['total' => ['value' => 0], 'hits' => []]]);
-            $mock->shouldReceive('docsBySystem')->with('S', 1, 1, false)
+            $mock->shouldReceive('docsBySystem')->with('S', 1, 1, Mockery::on(fn ($v) => $v === false))
                 ->andReturn(['hits' => ['total' => ['value' => 0], 'hits' => []]]);
             $mock->shouldReceive('tagsForSystem')->andReturn([]);
         });
@@ -249,9 +250,9 @@ class LibraryTest extends TestCase
     {
         $this->login();
         $this->mock(LibrisInterface::class, function (MockInterface $mock) {
-            $mock->shouldReceive('docsBySystem')->with('S', 1, 60, 0)
+            $mock->shouldReceive('docsBySystem')->with('S', 1, 60, Mockery::on(fn ($v) => $v === 0))
                 ->andReturn(['hits' => ['total' => ['value' => 0], 'hits' => []]]);
-            $mock->shouldReceive('docsBySystem')->with('S', 1, 1, false)
+            $mock->shouldReceive('docsBySystem')->with('S', 1, 1, Mockery::on(fn ($v) => $v === false))
                 ->andThrow(new \RuntimeException('index down'));
             $mock->shouldReceive('tagsForSystem')->andReturn([]);
         });
