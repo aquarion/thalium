@@ -88,4 +88,31 @@ class SystemDocumentBadgesTest extends TestCase
         $this->get('/system/S')->assertOk()->assertSee('?tag=C%2B%2B', false);
     }// end test_cplusplus_link_is_percent_encoded()
 
+    public function test_grid_renders_img_when_thumbnail_exists(): void
+    {
+        $this->mockDoc([], 'http://thumbs/x.png');
+
+        $this->get('/system/S')->assertOk()
+            ->assertSee('<img src="http://thumbs/x.png" class="book-cover"', false)
+            ->assertDontSee('media-no-thumb');
+    }// end test_grid_renders_img_when_thumbnail_exists()
+
+    public function test_grid_renders_placeholder_when_thumbnail_missing(): void
+    {
+        $this->mockDoc([], false);
+
+        $html = $this->get('/system/S')->assertOk()->assertSee('media-no-thumb')->getContent();
+
+        $this->assertDoesNotMatchRegularExpression('!<img[^>]*src=""!', $html);
+        $this->assertStringNotContainsString('class="book-cover"', $html);
+    }// end test_grid_renders_placeholder_when_thumbnail_missing()
+
+    public function test_list_view_renders_no_thumbnail_images(): void
+    {
+        $this->mockDoc([], false);
+
+        $html = $this->get('/systemList/S')->assertOk()->getContent();
+
+        $this->assertDoesNotMatchRegularExpression('!<img[^>]*src=""!', $html);
+    }// end test_list_view_renders_no_thumbnail_images()
 }// end class

@@ -40,7 +40,11 @@
     @foreach ($docs as $doc)
       <div class="col-sm-6 col-md-4 mb-3 text-center libris-item">
             <a href="{{ $doc['download'] }}" target="_blank">
-              <img src="{{ $doc['thumbnail'] }}" class="book-cover">
+              @if ($doc['thumbnail'])
+                <img src="{{ $doc['thumbnail'] }}" class="book-cover">
+              @else
+                <span class="media-no-thumb">{{ $doc['name'] ? $doc['name'] : '[empty]' }}</span>
+              @endif
             <br/>
             <div class="doc-title">{{ $doc['name'] ? $doc['name'] : '[empty]' }}</a></div>
             @foreach ($doc['tags'] as $tag)
