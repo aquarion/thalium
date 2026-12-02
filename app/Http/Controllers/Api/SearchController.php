@@ -13,7 +13,7 @@ class SearchController extends Controller
     {
         $validated = $request->validate([
             'q' => ['required', 'string', 'min:1'],
-            'page' => ['nullable', 'integer', 'min:1'],
+            'page' => ['nullable', 'integer', 'min:1', 'max:'.intdiv(SearchService::MAX_RESULT_WINDOW, SearchService::PER_PAGE)],
             's' => ['nullable', 'string'],
             'd' => ['nullable', 'string'],
             't' => ['nullable', 'string'],

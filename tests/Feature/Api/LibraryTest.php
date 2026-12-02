@@ -38,10 +38,11 @@ class LibraryTest extends TestCase
     private function mockDocs(string $system, int|string $tag, int $total = 1, array $hits = [], $thumb = 'https://t.example/_thumbnails/a.png'): MockInterface
     {
         return $this->mock(LibrisInterface::class, function (MockInterface $mock) use ($system, $tag, $total, $hits, $thumb) {
-            $mock->shouldReceive('docsBySystem')->once()->with($system, 1, 60, $tag)
+            $mock->shouldReceive('docsBySystem')->once()
+                ->with($system, 1, 60, Mockery::on(fn ($v) => $v === $tag))
                 ->andReturn(['hits' => ['total' => ['value' => $total], 'hits' => $hits]]);
             // SystemSections asks for the unfiltered-by-top-level document count.
-            $mock->shouldReceive('docsBySystem')->with($system, 1, 1, $tag ?: false)
+            $mock->shouldReceive('docsBySystem')->with($system, 1, 1, Mockery::on(fn ($v) => $v === ($tag ?: false)))
                 ->andReturn(['hits' => ['total' => ['value' => 9], 'hits' => []]]);
             $mock->shouldReceive('getDocThumbnail')->andReturn($thumb);
             $mock->shouldReceive('tagsForSystem')->andReturn([['key' => 'Maps', 'doc_count' => 3]]);
@@ -82,10 +83,10 @@ class LibraryTest extends TestCase
         $this->media('S/d.mp3', MediaKind::Music, 'S', ['Other']);
         $this->media('S/e.png', MediaKind::Map, 'S', ['Other']);
         $this->mock(LibrisInterface::class, function (MockInterface $mock) {
-            $mock->shouldReceive('docsBySystem')->with('S', 1, 60, 'Maps')
+            $mock->shouldReceive('docsBySystem')->with('S', 1, 60, Mockery::on(fn ($v) => $v === 'Maps'))
                 ->andReturn(['hits' => ['total' => ['value' => 4], 'hits' => []]]);
             // With a tag the count query is filtered by that tag, not left unfiltered.
-            $mock->shouldReceive('docsBySystem')->with('S', 1, 1, 'Maps')
+            $mock->shouldReceive('docsBySystem')->with('S', 1, 1, Mockery::on(fn ($v) => $v === 'Maps'))
                 ->andReturn(['hits' => ['total' => ['value' => 4], 'hits' => []]]);
             $mock->shouldReceive('tagsForSystem')->andReturn([]);
         });
@@ -156,9 +157,9 @@ class LibraryTest extends TestCase
     {
         $this->login();
         $this->mock(LibrisInterface::class, function (MockInterface $mock) {
-            $mock->shouldReceive('docsBySystem')->once()->with('S', 3, 60, 0)
+            $mock->shouldReceive('docsBySystem')->once()->with('S', 3, 60, Mockery::on(fn ($v) => $v === 0))
                 ->andReturn(['hits' => ['total' => ['value' => 200], 'hits' => []]]);
-            $mock->shouldReceive('docsBySystem')->once()->with('S', 1, 1, false)
+            $mock->shouldReceive('docsBySystem')->once()->with('S', 1, 1, Mockery::on(fn ($v) => $v === false))
                 ->andReturn(['hits' => ['total' => ['value' => 200], 'hits' => []]]);
             $mock->shouldReceive('tagsForSystem')->andReturn([]);
         });
@@ -177,7 +178,7 @@ class LibraryTest extends TestCase
             $mock->shouldReceive('docsBySystem')->once()
                 ->with('S', Mockery::on(fn ($p) => $p === 1), 60, Mockery::on(fn ($t) => $t === 0))
                 ->andReturn(['hits' => ['total' => ['value' => 0], 'hits' => []]]);
-            $mock->shouldReceive('docsBySystem')->with('S', 1, 1, false)
+            $mock->shouldReceive('docsBySystem')->with('S', 1, 1, Mockery::on(fn ($v) => $v === false))
                 ->andReturn(['hits' => ['total' => ['value' => 0], 'hits' => []]]);
             $mock->shouldReceive('tagsForSystem')->andReturn([]);
         });
@@ -212,7 +213,7 @@ class LibraryTest extends TestCase
     {
         $this->login();
         $this->mockDocs('Dungeons & Dragons', 0, 412, [
-            $this->doc('Dungeons & Dragons/5e/Players Handbook.pdf', 'Player%27s%20Handbook', ['5e', 'rulebook']),
+            $this->doc('Dungeons & Dragons/5e/Players Handbook.pdf', "C++ Player's 100% Handbook", ['5e', 'rulebook']),
         ]);
 
         $json = $this->getJson('/api/v1/systems/'.rawurlencode('Dungeons & Dragons').'/documents')
@@ -235,7 +236,7 @@ class LibraryTest extends TestCase
         $this->assertSame(9, $json['counts']['documents']);
         $this->assertSame([
             'id' => 'Dungeons & Dragons/5e/Players Handbook.pdf',
-            'title' => "Player's Handbook",
+            'title' => "C++ Player's 100% Handbook",
             'system' => 'Dungeons & Dragons',
             'tags' => ['5e'],
             'path' => 'Dungeons & Dragons/5e/Players Handbook.pdf',
@@ -249,9 +250,9 @@ class LibraryTest extends TestCase
     {
         $this->login();
         $this->mock(LibrisInterface::class, function (MockInterface $mock) {
-            $mock->shouldReceive('docsBySystem')->with('S', 1, 60, 0)
+            $mock->shouldReceive('docsBySystem')->with('S', 1, 60, Mockery::on(fn ($v) => $v === 0))
                 ->andReturn(['hits' => ['total' => ['value' => 0], 'hits' => []]]);
-            $mock->shouldReceive('docsBySystem')->with('S', 1, 1, false)
+            $mock->shouldReceive('docsBySystem')->with('S', 1, 1, Mockery::on(fn ($v) => $v === false))
                 ->andThrow(new \RuntimeException('index down'));
             $mock->shouldReceive('tagsForSystem')->andReturn([]);
         });
@@ -268,5 +269,54 @@ class LibraryTest extends TestCase
 
         $this->getJson('/api/v1/systems/S/documents')->assertJsonPath('data.0.thumbnail', null);
     }// end test_missing_thumbnail_is_null()
+
+    private function mockStrictDocs(int $page, int|string $tag, int|string|false $countTag): void
+    {
+        $this->mock(LibrisInterface::class, function (MockInterface $mock) use ($page, $tag, $countTag) {
+            $mock->shouldReceive('docsBySystem')->once()
+                ->with('S', Mockery::on(fn ($v) => $v === $page), 60, Mockery::on(fn ($v) => $v === $tag))
+                ->andReturn(['hits' => ['total' => ['value' => 0], 'hits' => []]]);
+            $mock->shouldReceive('docsBySystem')->once()
+                ->with('S', 1, 1, Mockery::on(fn ($v) => $v === $countTag))
+                ->andReturn(['hits' => ['total' => ['value' => 0], 'hits' => []]]);
+            $mock->shouldReceive('tagsForSystem')->andReturn([]);
+        });
+    }// end mockStrictDocs()
+
+    public function test_tag_zero_is_a_tag_filter_for_the_string_zero(): void
+    {
+        $this->login();
+        $this->mockStrictDocs(1, '0', '0');
+
+        $this->getJson('/api/v1/systems/S/documents?tag=0')->assertOk();
+    }// end test_tag_zero_is_a_tag_filter_for_the_string_zero()
+
+    public function test_last_page_inside_the_result_window_is_allowed(): void
+    {
+        $this->login();
+        $this->mockStrictDocs(166, 0, false);
+
+        $this->getJson('/api/v1/systems/S/documents?page=166')
+            ->assertOk()
+            ->assertJsonPath('meta.page', 166);
+    }// end test_last_page_inside_the_result_window_is_allowed()
+
+    public function test_page_beyond_the_result_window_is_422_and_not_queried(): void
+    {
+        $this->login();
+        $this->mock(LibrisInterface::class)->shouldNotReceive('docsBySystem');
+
+        $this->getJson('/api/v1/systems/S/documents?page=167')
+            ->assertStatus(422)->assertJsonValidationErrors(['page']);
+    }// end test_page_beyond_the_result_window_is_422_and_not_queried()
+
+    public function test_openapi_documents_page_maximum_and_tag_note(): void
+    {
+        $spec = Yaml::parseFile(base_path('docs/api/openapi.yaml'));
+        $params = $spec['paths']['/systems/{system}/documents']['get']['parameters'];
+
+        $this->assertSame(166, collect($params)->firstWhere('name', 'page')['schema']['maximum']);
+        $this->assertStringNotContainsString('applies no tag filter', collect($params)->firstWhere('name', 'tag')['description']);
+    }// end test_openapi_documents_page_maximum_and_tag_note()
 
 }// end class

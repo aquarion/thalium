@@ -1,7 +1,7 @@
 {{-- Documents | Art | Music | Maps nav for a system. Needs $system, $active (documents|art|music|maps), $counts;
      $tag (optional) is carried to every tab so the filter follows you. --}}
 @php
-  $query = ['system' => $system] + (! empty($tag) ? ['tag' => $tag] : []);
+  $query = ['system' => $system] + (is_string($tag ?? null) && $tag !== '' ? ['tag' => $tag] : []);
   $tabs = [
     'documents' => ['Documents', route('system.index', $query)],
     'art' => ['Art', route('system.art', $query)],

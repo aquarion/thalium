@@ -15,7 +15,7 @@ class DocumentController extends Controller
     public function show(Request $request, LibrisInterface $libris, LibraryCatalog $catalog): JsonResponse
     {
         $validated = $request->validate([
-            'id' => ['required', 'string'],
+            'id' => ['required', 'string', 'max:512'],
         ]);
 
         $doc = $libris->fetchDocument($validated['id']);
@@ -41,11 +41,11 @@ class DocumentController extends Controller
 
         return response()->json([
             'id' => $source['path'],
-            'title' => urldecode($source['title'] ?? ''),
+            'title' => (string) ($source['title'] ?? ''),
             'system' => $source['system'] ?? '',
             'tags' => $tags,
             'path' => $source['path'],
-            'thumbnail' => $libris->getDocThumbnail($doc) ?: null,
+            'thumbnail' => $catalog->thumbnailFor($doc) ?: null,
             // The index stores no page count, so this is always null for now.
             'page_count' => null,
             'file_url' => $catalog->fileUrl($source['path']),

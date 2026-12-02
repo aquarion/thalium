@@ -2,6 +2,8 @@
 
 namespace App\Service\Media;
 
+use App\Service\ParserService;
+
 /**
  * Decides, from a library path alone, whether a file is media and how it files.
  * Pure: no disk access, so it can run anywhere.
@@ -83,13 +85,14 @@ class MediaClassifier
     }// end classifyMapsTree()
 
     /**
-     * The same system-name rule as ParserService: strip an extension, `-`/`_` become spaces.
+     * The same system-name rule as ParserService: strip an extension, then ParserService::systemFromName().
+     * Not a title, so a spaced dash is not kept: the result must equal the system name the parser stores.
      */
     private static function normalise(string $directory): string
     {
         $name = preg_replace('!\.[^.]+$!', '', $directory);
 
-        return preg_replace('!-|_!', ' ', $name);
+        return ParserService::systemFromName($name);
 
     }// end normalise()
 

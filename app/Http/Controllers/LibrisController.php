@@ -27,22 +27,32 @@ class LibrisController extends Controller
 
     public function docsBySystem(LibraryCatalog $catalog, Request $request, $system, $view = 'systemGrid'): View
     {
-        $page = $request->query('page', 1);
+        // ConvertEmptyStringsToNull turns `?page=` / `?tag=` into null.
+        // Clamped to the last page Elasticsearch will serve (index.max_result_window).
         $perpage = 60;
+        $lastPage = intdiv(SearchService::MAX_RESULT_WINDOW, $perpage);
+        $page = min($lastPage, max(1, (int) ($request->query('page') ?? 1)));
         $system = $catalog->normaliseSystem($system);
-        $tag = $request->query('tag', 0);
+        // int 0 = untagged (top-level) only; any non-empty string, '0' included, filters by that tag.
+        $tag = $request->query('tag');
+        $tag = is_string($tag) && $tag !== '' ? $tag : 0;
 
-        $result = $catalog->documentsForSystem($system, (int) $page, $perpage, $tag);
+        $result = $catalog->documentsForSystem($system, $page, $perpage, $tag);
         $total = $result['total'];
 
+        // ES caps hits.total (10,000) so pages beyond $lastPage cannot be served: don't advertise them.
         $paginate = new LengthAwarePaginator(
             [],
-            $total,
+            min($total, $lastPage * $perpage),
             $perpage,
             $page,
         );
 
         $paginate->setPath(url()->current());
+        // Keep an active tag filter on the page links (the string '0' is a tag; int 0 is "untagged").
+        if (is_string($tag) && $tag !== '') {
+            $paginate->appends(['tag' => $tag]);
+        }
 
         return view(
             $view,
@@ -53,7 +63,7 @@ class LibrisController extends Controller
                 'counts' => $result['counts'],
                 'docs' => $result['docs'],
                 'page' => $page,
-                'pages' => ceil($total / $perpage),
+                'pages' => min($lastPage, (int) ceil($total / $perpage)),
                 'pagination' => $paginate,
             ]
         );
@@ -68,7 +78,11 @@ class LibrisController extends Controller
         $system = $request->query('s', false);
         $document = $request->query('d', false);
         $tag = $request->query('t', false);
-        $page = $request->query('page', 1);
+        // `?page=` arrives as null; clamp to the window ES will serve rather than 500.
+        $page = min(
+            intdiv(SearchService::MAX_RESULT_WINDOW, $perpage),
+            max(1, (int) ($request->query('page') ?? 1))
+        );
 
         $result = $search->raw($query, $system, $document, $tag, $page, $perpage);
 
@@ -84,7 +98,7 @@ class LibrisController extends Controller
             $appends['d'] = $document;
         }
 
-        if ($tag) {
+        if (is_string($tag) && $tag !== '') {
             $appends['t'] = $tag;
         }
 

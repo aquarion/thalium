@@ -6,7 +6,7 @@ info:
     Token-authenticated JSON API for the Thalium native iOS app. It mirrors the
     read-only behaviour of the web UI (systems, documents, search, art, music, maps).
 
-    Implemented today: `POST /login`, `POST /logout`, `GET /me`, `GET /systems`,
+    Implemented today: `POST /login`, `POST /logout`, `POST /token/refresh`, `GET /me`, `GET /systems`,
     `GET /systems/{system}/documents`, `GET /document` and `GET /search`.
     Planned, not yet implemented (there is no such route yet, so they return a JSON 404,
     and they are marked `x-status: planned`): `GET /systems/{system}/art`,
@@ -16,6 +16,12 @@ info:
 
     - All paths are under `/api/v1`. All field names are snake_case.
     - Every operation except `POST /login` requires `Authorization: Bearer <token>`.
+    - Tokens expire 90 days after they are issued (the server default; operators can change it
+      with `SANCTUM_TOKEN_EXPIRATION`, in minutes). `POST /login` and `POST /token/refresh`
+      return the token's `expires_at`. An expired token gets `401` on every endpoint and on
+      library file URLs, exactly like an invalid one. Call `POST /token/refresh` before expiry.
+    - Tokens are revoked when the user's password is reset on the web; the app then gets `401`
+      and must log in again.
     - Errors are always JSON (`Accept: application/json` is implied); an unauthenticated
       request gets `401` JSON and is never redirected.
     - Files are NOT served by this API. `Document.file_url`, `MediaItem.url` and
@@ -31,8 +37,9 @@ info:
     - An empty query-string value means the parameter was omitted: `?tag=&page=` is the
       same as no `tag` and page 1.
     - Rate limits: `POST /login` allows 5 attempts per minute (every attempt counts,
-      successful or not); every other endpoint shares a general limit of 60 requests per
-      minute. Over the limit the response is `429` JSON with a `Retry-After` header.
+      successful or not); every other endpoint, `POST /login` included, shares a general limit of 60 requests per
+      minute (login has its own 5 per minute on top of that). `POST /token/refresh` has its own limit of 10 requests per minute. Over the limit
+      the response is `429` JSON with a `Retry-After` header.
     - When the search index (Elasticsearch) is down or answering with server errors, the
       endpoints that read it return `503` with `{"message": "Search is temporarily
       unavailable.", "code": "index_unavailable"}`. Retry later.
@@ -46,7 +53,7 @@ security:
   - bearerAuth: []
 tags:
   - name: Auth
-    description: Login, logout and the current user.
+    description: Login, logout, token refresh and the current user.
   - name: Systems
     description: Game systems.
   - name: Documents
@@ -63,8 +70,8 @@ paths:
       summary: Exchange credentials for an API token
       description: |
         A wrong password or unknown email is a `422` with an error on `email` (the Laravel
-        convention), not a `401`; the two cases are indistinguishable. Tokens do not expire.
-        Each login mints a new token. Limited to 5 attempts per minute, every attempt counting,
+        convention), not a `401`; the two cases are indistinguishable. Each login mints a new token
+        that expires after 90 days (see `expires_at`). Limited to 5 attempts per minute, every attempt counting,
         a correct password included.
       security: []
       requestBody:
@@ -86,6 +93,7 @@ paths:
                 $ref: '#/components/schemas/LoginResponse'
               example:
                 token: 1|example-token-not-a-real-secret
+                expires_at: '2026-05-30T12:00:00.000000Z'
                 user:
                   id: 1
                   name: Jane Reader
@@ -103,6 +111,47 @@ paths:
       responses:
         '204':
           description: Token revoked. No body.
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /token/refresh:
+    post:
+      tags: [Auth]
+      operationId: refreshToken
+      summary: Exchange the current token for a new one with a fresh lifetime
+      description: |
+        Returns a new token for the same user and device name, with a full new lifetime.
+        The token used for this request is not revoked at once: it keeps working for 5 more
+        minutes (or until its own expiry, if that is sooner), then is rejected like any expired
+        token. The app should store the new token before discarding the old one, and should
+        refresh serially (one refresh at a time). A retry with the old token inside the 5
+        minutes is allowed, and mints another new token. Limited to 10 requests per minute; it also
+        counts toward the general API limit of 60 requests per minute (the limits are per
+        authenticated user and use different counters).
+
+        Accepted property: a holder of a valid token can refresh it indefinitely while it stays
+        valid; only logout and a web password reset revoke tokens today.
+      responses:
+        '200':
+          description: A new token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+              example:
+                token: 2|example-token-not-a-real-secret
+                expires_at: '2026-06-09T12:00:00.000000Z'
+                user:
+                  id: 1
+                  name: Jane Reader
+                  email: reader@example.com
+        '400':
+          description: The request was not made with a stored bearer token, so there is nothing to refresh.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '429':
@@ -174,23 +223,37 @@ paths:
         in the system folder (no subdirectory). This is not the same as `tags` being empty in
         the response, because `Document.tags` drops the last stored tag (the immediate parent
         folder). With `tag` given, it is the documents carrying that tag. The `tags` list in
-        the response is System-wide tag counts (up to 30, sorted by key), independent of `tag`
-        and `page`; a client can use it to descend. `counts` gives the number of items in each section
+        the response is System-wide tag counts, independent of `tag` and `page`; a client can
+        use it to descend. It holds the 30 most frequent tags, then sorted by key (a rarer tag
+        may be missing). A document's `tags` omit its immediate parent folder, so a document
+        returned for `?tag=Rulebooks` may not list `Rulebooks` itself. `counts` gives the number of items in each section
         (`documents`, `art`, `music`, `maps`) and respects `tag`: with `tag` given, every
         count is narrowed to items carrying that tag. Note the asymmetry when `tag` is
         omitted: every count then covers the whole system, so `counts.documents` is the
         whole system's document count, while `data` and `meta.total` cover the top-level
         (untagged) documents only and will usually be smaller.
+        `meta.total` and `counts.documents` are capped at 10,000 by the index; documents past
+        that cap are unreachable by paging. `counts.documents` is null if only its count query
+        fails (the rest of the response is still served).
         An unknown system returns an empty list, not 404.
       parameters:
         - $ref: '#/components/parameters/System'
-        - $ref: '#/components/parameters/Page'
+        - name: page
+          in: query
+          description: |
+            1-based page number. Empty means omitted (page 1). At most 166: the index cannot
+            page past its 10,000-result window, so a larger value is a `422`.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 166
+            default: 1
         - name: tag
           in: query
           description: |
             Only documents carrying this tag. When omitted or empty, only top-level documents
-            (directly in the system folder) are returned. Edge case: the literal string `0`
-            (`tag=0`) applies no tag filter.
+            (directly in the system folder) are returned. Any non-empty value, including `0`,
+            filters by that tag (a folder can be named `0`).
           schema:
             type: string
       responses:
@@ -215,6 +278,7 @@ paths:
                       counts:
                         $ref: '#/components/schemas/SectionCounts'
               example:
+                # `?tag=5e`: every count is narrowed to items carrying that tag.
                 data:
                   - id: Dungeons & Dragons/5e/Rulebooks/Players Handbook.pdf
                     title: Player's Handbook
@@ -227,17 +291,17 @@ paths:
                 meta:
                   page: 1
                   per_page: 60
-                  total: 412
+                  total: 120
                 tags:
                   - key: 5e
                     doc_count: 120
                   - key: Rulebooks
                     doc_count: 38
                 counts:
-                  documents: 412
-                  art: 25
-                  music: 8
-                  maps: 14
+                  documents: 120
+                  art: 7
+                  music: 2
+                  maps: 5
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '422':
@@ -258,9 +322,10 @@ paths:
         - name: id
           in: query
           required: true
-          description: The document id (`Document.id`), i.e. its relative library path, which contains slashes and must be URL-encoded.
+          description: The document id (`Document.id`), i.e. its relative library path, which contains slashes and must be URL-encoded. At most 512 characters (a longer value is a `422`).
           schema:
             type: string
+            maxLength: 512
           example: Dungeons & Dragons/5e/Rulebooks/Players Handbook.pdf
       responses:
         '200':
@@ -324,7 +389,16 @@ paths:
           description: Restrict to this tag.
           schema:
             type: string
-        - $ref: '#/components/parameters/Page'
+        - name: page
+          in: query
+          description: |
+            1-based page number. Empty means omitted (page 1). At most 500: the index cannot
+            page past its 10,000-result window, so a larger value is a `422`.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 1
       responses:
         '200':
           description: A page of hits.
@@ -611,7 +685,7 @@ components:
         type: string
   responses:
     Unauthenticated:
-      description: Missing, invalid or revoked token. Always JSON, never a redirect.
+      description: Missing, invalid, expired or revoked token. Always JSON, never a redirect.
       content:
         application/json:
           schema:
@@ -720,10 +794,14 @@ components:
           description: Names the token, e.g. the device model.
     LoginResponse:
       type: object
-      required: [token, user]
+      required: [token, expires_at, user]
       properties:
         token:
           type: string
+        expires_at:
+          type: [string, 'null']
+          format: date-time
+          description: When the token expires (UTC, ISO 8601). `null` only if the server has expiry disabled.
         user:
           $ref: '#/components/schemas/User'
     User:
@@ -769,7 +847,7 @@ components:
           description: The document id. Always equal to `path` (a relative library path containing slashes).
         title:
           type: string
-          description: URL-decoded, as on the web.
+          description: The title as stored in the index (not URL-decoded, so `C++ Primer` and `100% Fun` are returned as they are), the same as `SearchHit.title`.
         system:
           type: string
           description: Empty string for the empty system.
@@ -789,11 +867,13 @@ components:
             - string
             - 'null'
           description: >-
-            Absolute thumbnail URL (`https://thalium.example.com/_thumbnails/<md5>.png`), always on
-            this server's host and fetched with the bearer token. A value stored in the index as a
-            file name, or as a URL for another host (for example an index copied from production),
-            is resolved to the current thumbnails location when read. Null when the document has
-            no thumbnail.
+            Normally an absolute thumbnail URL (`https://thalium.example.com/_thumbnails/<md5>.png`) on
+            this server's host, fetched with the bearer token. A value stored in the index as a
+            file name, or as a URL containing `/_thumbnails/` for another host (for example an
+            index copied from production), is resolved to the current thumbnails location when
+            read; a `data:` URI or an unrecognised value is passed through unchanged. Null when
+            the document has no thumbnail, or when generating one failed (the document is still
+            returned).
         page_count:
           type:
             - integer
@@ -812,7 +892,7 @@ components:
           description: The document id (its relative library path). Matches `Document.id`; pass to `GET /document`.
         title:
           type: string
-          description: Not URL-decoded (unlike `Document.title`); mirrors the web search page.
+          description: Mirrors the web search page. The title is returned as stored, the same as `Document.title`.
         system:
           type: string
         tags:
@@ -822,7 +902,7 @@ components:
             type: string
         page:
           type: integer
-          description: Page number within the document where the match is.
+          description: Page number within the document where the match is. A hit without a stored page number is left out of the results.
         snippet:
           type: string
           description: Raw text from the PDF with matches wrapped in `<em>` tags. Do not render as HTML.

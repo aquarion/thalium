@@ -99,7 +99,10 @@ resolves it to a URL on the current `thumbnails` disk when it is read. Older ind
 absolute `/_thumbnails/` URL (so an index copied from production carried the production host); these are resolved the
 same way, onto the current host. Because the resolution is in one place, the web pages and the API both get
 current-host URLs, and no reindex is needed. A document with no stored thumbnail has one generated and stored on its
-first request, and a legacy absolute value is rewritten to the bare name then.
+first request. A legacy absolute value is not rewritten by a normal read: it is resolved on the fly each time, and
+only `libris:thumbnails --regen-all` rewrites it to the bare name in the index. If a thumbnail cannot be generated
+(corrupt file, no parser, unwritable disk) the document is still listed, with a null thumbnail and a logged warning;
+a failure to record a regenerated thumbnail in the index is logged and does not fail the request.
 
 ## Risks
 

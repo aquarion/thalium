@@ -170,6 +170,17 @@ class SearchTest extends TestCase
 
     }// end test_filters_are_passed_through()
 
+    public function test_tag_zero_is_passed_as_the_string_zero(): void
+    {
+        // A folder can be named `0`: the filter must reach the index as the string '0', not as "no filter".
+        $this->mockSearch($this->emptyResult(), false, false, '0', 1);
+
+        $this->withToken($this->actingToken())
+            ->getJson('/api/v1/search?q=fireball&t=0')
+            ->assertOk();
+
+    }// end test_tag_zero_is_passed_as_the_string_zero()
+
     public function test_missing_q_is_422_and_not_queried(): void
     {
         $this->mock(LibrisInterface::class)->shouldNotReceive('searchPages');
@@ -249,7 +260,7 @@ class SearchTest extends TestCase
         $result = $this->emptyResult();
         $result['hits']['total']['value'] = 2;
         $result['hits']['hits'] = [
-            ['_id' => 'Sys/a.pdf/1', '_source' => ['path' => 'Sys/a.pdf', 'title' => 'A']],
+            ['_id' => 'Sys/a.pdf/1', '_source' => ['path' => 'Sys/a.pdf', 'title' => 'A', 'pageNo' => 1]],
             ['_id' => 'orphan-hit', '_source' => ['title' => 'No path']],
         ];
 
@@ -298,11 +309,29 @@ class SearchTest extends TestCase
 
     }// end test_missing_aggregations_give_empty_facets()
 
+    public function test_hit_without_a_page_number_is_dropped_and_logged(): void
+    {
+        Log::spy();
+        $result = $this->emptyResult();
+        $result['hits']['total']['value'] = 2;
+        $result['hits']['hits'] = [
+            ['_id' => 'Sys/a.pdf/0', '_source' => ['path' => 'Sys/a.pdf', 'pageNo' => 0]],
+            ['_id' => 'Sys/a.pdf', '_source' => ['path' => 'Sys/a.pdf', 'title' => 'No page']],
+        ];
+
+        $out = $this->searchWith($result);
+
+        $this->assertCount(1, $out['hits']);
+        $this->assertSame(0, $out['hits'][0]['page']);
+        Log::shouldHaveReceived('warning')->once()->withArgs(fn ($message) => str_contains($message, 'Sys/a.pdf'));
+
+    }// end test_hit_without_a_page_number_is_dropped_and_logged()
+
     public function test_empty_highlight_array_gives_empty_snippet(): void
     {
         $result = $this->emptyResult();
         $result['hits']['hits'] = [
-            ['_id' => 'a', '_source' => ['path' => 'Sys/a.pdf'], 'highlight' => []],
+            ['_id' => 'a', '_source' => ['path' => 'Sys/a.pdf', 'pageNo' => 1], 'highlight' => []],
         ];
 
         $this->assertSame('', $this->searchWith($result)['hits'][0]['snippet']);
@@ -313,7 +342,7 @@ class SearchTest extends TestCase
     {
         $result = $this->emptyResult();
         $result['hits']['hits'] = [
-            ['_id' => 'a', '_source' => ['path' => 'Sys/a.pdf', 'title' => 'A%20Doc']],
+            ['_id' => 'a', '_source' => ['path' => 'Sys/a.pdf', 'title' => 'A%20Doc', 'pageNo' => 1]],
         ];
 
         $this->assertSame('A%20Doc', $this->searchWith($result)['hits'][0]['title']);
@@ -336,7 +365,7 @@ class SearchTest extends TestCase
         $result = $this->emptyResult();
         $result['hits']['total']['value'] = 2;
         $result['hits']['hits'] = [
-            ['_source' => ['path' => 'Sys/a.pdf', 'title' => 'A', 'system' => 'Sys', 'tags' => ['x']]],
+            ['_source' => ['path' => 'Sys/a.pdf', 'title' => 'A', 'system' => 'Sys', 'tags' => ['x'], 'pageNo' => 2]],
             ['_source' => ['path' => 'Sys/b.pdf', 'title' => 'B', 'system' => 'Sys', 'pageNo' => 4]],
             ['_source' => []],
         ];
@@ -345,12 +374,40 @@ class SearchTest extends TestCase
         $this->withToken($this->actingToken())
             ->getJson('/api/v1/search?q=fireball')
             ->assertOk()
-            ->assertJsonPath('data.0.page', 0)
+            ->assertJsonPath('data.0.page', 2)
             ->assertJsonPath('data.1.tags', [])
             ->assertJsonPath('data.1.page', 4)
             ->assertJsonCount(2, 'data')
             ->assertJsonPath('meta.total', 2);
 
     }// end test_hits_with_missing_source_fields_get_safe_defaults()
+
+    public function test_last_page_inside_the_result_window_is_allowed(): void
+    {
+        $this->mockSearch($this->emptyResult(), false, false, false, 500);
+
+        $this->withToken($this->actingToken())->getJson('/api/v1/search?q=fireball&page=500')
+            ->assertOk()
+            ->assertJsonPath('meta.page', 500);
+
+    }// end test_last_page_inside_the_result_window_is_allowed()
+
+    public function test_page_beyond_the_result_window_is_422_and_not_queried(): void
+    {
+        $this->mock(LibrisInterface::class)->shouldNotReceive('searchPages');
+
+        $this->withToken($this->actingToken())->getJson('/api/v1/search?q=fireball&page=501')
+            ->assertStatus(422)->assertJsonValidationErrors(['page']);
+
+    }// end test_page_beyond_the_result_window_is_422_and_not_queried()
+
+    public function test_openapi_search_page_maximum_matches_the_result_window(): void
+    {
+        $params = Yaml::parseFile(base_path('docs/api/openapi.yaml'))['paths']['/search']['get']['parameters'];
+        $page = collect($params)->firstWhere('name', 'page');
+
+        $this->assertSame(intdiv(SearchService::MAX_RESULT_WINDOW, SearchService::PER_PAGE), $page['schema']['maximum']);
+
+    }// end test_openapi_search_page_maximum_matches_the_result_window()
 
 }// end class

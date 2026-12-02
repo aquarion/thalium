@@ -93,9 +93,9 @@ class LibrisService implements LibrisInterface
         Log::debug("[AddDoc] Name: {$parser->title}, System: {$parser->system}, Tags: ".implode(',', $parser->tags));
 
         $image = $this->generateDocThumbnail($parser->filename);
-        $thumbnailURL = $this->saveDocThumbnail($image, $parser->filename);
+        $thumbnailName = $this->saveDocThumbnail($image, $parser->filename);
 
-        $this->indexer->indexDocument($parser, $thumbnailURL);
+        $this->indexer->indexDocument($parser, $thumbnailName);
 
         if ($parseResult) {
             // If we have pages
@@ -429,6 +429,13 @@ class LibrisService implements LibrisInterface
 
         $image = $this->generateDocThumbnail($file);
 
+        // No parser for this file type: there is nothing to save.
+        if (! $image instanceof \Imagick) {
+            Log::warning('[updateDocThumbnail] No thumbnail could be generated for '.$file);
+
+            return false;
+        }
+
         $thumbnailName = $this->saveDocThumbnail($image, $file);
 
         // Only a stored bare name equal to the new one is current: a legacy absolute URL is rewritten to it.
@@ -439,8 +446,13 @@ class LibrisService implements LibrisInterface
             return $this->thumbnailUrl($thumbnailName);
         }
 
-        $this->indexer->updateSingleField($doc, 'thumbnail', $thumbnailName);
-        Log::info('[updateDocThumbnail] Saved');
+        // The thumbnail is already on disk; failing to record it must not fail the read.
+        try {
+            $this->indexer->updateSingleField($doc, 'thumbnail', $thumbnailName);
+            Log::info('[updateDocThumbnail] Saved');
+        } catch (\Throwable $e) {
+            Log::warning('[updateDocThumbnail] Could not store the thumbnail name for '.($doc['_id'] ?? $file).': '.$e->getMessage());
+        }
 
         return $this->thumbnailUrl($thumbnailName);
 

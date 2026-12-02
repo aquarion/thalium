@@ -11,6 +11,7 @@ Route::prefix('v1')->group(function () {
 
     Route::middleware('auth:sanctum')->group(function () {
         Route::post('logout', [AuthController::class, 'logout']);
+        Route::post('token/refresh', [AuthController::class, 'refresh'])->middleware('throttle:10,1,refresh');
         Route::get('me', [AuthController::class, 'me']);
 
         Route::get('systems', [LibraryController::class, 'systems']);
