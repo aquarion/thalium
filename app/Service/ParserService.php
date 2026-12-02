@@ -52,7 +52,7 @@ abstract class ParserService
 
         $system = array_shift($this->tags);
         $system = preg_replace('!\.[^.]+$!', '', $system);
-        $system = preg_replace('!-|_!', ' ', $system);
+        $system = self::systemFromName($system);
 
         $this->system = $system;
 
@@ -60,7 +60,7 @@ abstract class ParserService
 
         $title = array_pop($boom);
         $title = preg_replace('!\.[^.]+$$!', '', $title);
-        $title = preg_replace('!-|_!', ' ', $title);
+        $title = self::titleFromName($title);
         $this->title = $title;
 
         $size = Storage::disk($this->disk)->size($this->filename);
@@ -102,5 +102,29 @@ abstract class ParserService
             return [];
         }
     } // end getPages()
+
+    /**
+     * Display title from a file name (extension already stripped): `-` and `_` become
+     * spaces, except a dash with whitespace on both sides (" - "), which is punctuation
+     * in "Bestiary - Hunter's Guide" and is kept. Whitespace runs collapse; ends are trimmed.
+     */
+    public static function titleFromName(string $name): string
+    {
+        // Trim first so a dash left dangling at either end is not "surrounded" and goes too.
+        $name = preg_replace('~(?<!\s)-|-(?!\s)|_~', ' ', trim($name));
+
+        return trim(preg_replace('!\s+!', ' ', $name));
+
+    }// end titleFromName()
+
+    /**
+     * System name from a top-level folder or file name: `-` and `_` always become spaces
+     * (a spaced dash is not kept, so "Foo - Bar" is "Foo Bar"); whitespace collapses and is trimmed.
+     */
+    public static function systemFromName(string $name): string
+    {
+        return trim(preg_replace('!\s+!', ' ', preg_replace('!-|_!', ' ', $name)));
+
+    }// end systemFromName()
 
 }// end class

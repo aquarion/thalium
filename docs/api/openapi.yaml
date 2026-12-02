@@ -1,0 +1,1015 @@
+openapi: 3.1.0
+info:
+  title: Thalium API
+  version: 1.0.0
+  description: |
+    Token-authenticated JSON API for the Thalium native iOS app. It mirrors the
+    read-only behaviour of the web UI (systems, documents, search, art, music, maps).
+
+    Implemented today: `POST /login`, `POST /logout`, `POST /token/refresh`, `GET /me`, `GET /systems`,
+    `GET /systems/{system}/documents`, `GET /document` and `GET /search`.
+    Planned, not yet implemented (there is no such route yet, so they return a JSON 404,
+    and they are marked `x-status: planned`): `GET /systems/{system}/art`,
+    `/systems/{system}/music`, `/systems/{system}/maps` and `GET /maps`.
+
+    Conventions:
+
+    - All paths are under `/api/v1`. All field names are snake_case.
+    - Every operation except `POST /login` requires `Authorization: Bearer <token>`.
+    - Tokens expire 90 days after they are issued (the server default; operators can change it
+      with `SANCTUM_TOKEN_EXPIRATION`, in minutes). `POST /login` and `POST /token/refresh`
+      return the token's `expires_at`. An expired token gets `401` on every endpoint and on
+      library file URLs, exactly like an invalid one. Call `POST /token/refresh` before expiry.
+    - Tokens are revoked when the user's password is reset on the web; the app then gets `401`
+      and must log in again.
+    - Errors are always JSON (`Accept: application/json` is implied); an unauthenticated
+      request gets `401` JSON and is never redirected.
+    - Files are NOT served by this API. `Document.file_url`, `MediaItem.url` and
+      `MediaItem.thumbnail_url` are absolute nginx URLs. Fetch them with the same
+      bearer token. nginx accepts the token and supports HTTP Range requests
+      (`Range: bytes=...`); verified on staging for `/_libris/` files (see
+      `docs/api/library-file-serving.md`).
+    - System names in path segments are URL-encoded. The literal system `null` means the
+      empty system (documents with no system), as on the web.
+    - Paginated list endpoints return `{"data": [...], "meta": {"page", "per_page", "total"}}`,
+      with endpoint-specific extra top-level keys. `page` is 1-based. `GET /systems` is not
+      paginated and returns `{"data": [...]}` only.
+    - An empty query-string value means the parameter was omitted: `?tag=&page=` is the
+      same as no `tag` and page 1.
+    - Rate limits: `POST /login` allows 5 attempts per minute (every attempt counts,
+      successful or not); every other endpoint, `POST /login` included, shares a general limit of 60 requests per
+      minute (login has its own 5 per minute on top of that). `POST /token/refresh` has its own limit of 10 requests per minute. Over the limit
+      the response is `429` JSON with a `Retry-After` header.
+    - When the search index (Elasticsearch) is down or answering with server errors, the
+      endpoints that read it return `503` with `{"message": "Search is temporarily
+      unavailable.", "code": "index_unavailable"}`. Retry later.
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+servers:
+  - url: https://thalium.example.com/api/v1
+    description: Production (replace with the real host)
+security:
+  - bearerAuth: []
+tags:
+  - name: Auth
+    description: Login, logout, token refresh and the current user.
+  - name: Systems
+    description: Game systems.
+  - name: Documents
+    description: Library documents.
+  - name: Search
+    description: Full-text search.
+  - name: Media
+    description: Art, music and maps.
+paths:
+  /login:
+    post:
+      tags: [Auth]
+      operationId: login
+      summary: Exchange credentials for an API token
+      description: |
+        A wrong password or unknown email is a `422` with an error on `email` (the Laravel
+        convention), not a `401`; the two cases are indistinguishable. Each login mints a new token
+        that expires after 90 days (see `expires_at`). Limited to 5 attempts per minute, every attempt counting,
+        a correct password included.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            example:
+              email: reader@example.com
+              password: correct horse battery staple  # pragma: allowlist secret
+              device_name: Jane's iPhone
+      responses:
+        '200':
+          description: Authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+              example:
+                token: 1|example-token-not-a-real-secret
+                expires_at: '2026-05-30T12:00:00.000000Z'
+                user:
+                  id: 1
+                  name: Jane Reader
+                  email: reader@example.com
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /logout:
+    post:
+      tags: [Auth]
+      operationId: logout
+      summary: Revoke the token used for this request
+      description: Revokes only the token sent with this request; the user's other tokens keep working.
+      responses:
+        '204':
+          description: Token revoked. No body.
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /token/refresh:
+    post:
+      tags: [Auth]
+      operationId: refreshToken
+      summary: Exchange the current token for a new one with a fresh lifetime
+      description: |
+        Returns a new token for the same user and device name, with a full new lifetime.
+        The token used for this request is not revoked at once: it keeps working for 5 more
+        minutes (or until its own expiry, if that is sooner), then is rejected like any expired
+        token. The app should store the new token before discarding the old one, and should
+        refresh serially (one refresh at a time). A retry with the old token inside the 5
+        minutes is allowed, and mints another new token. Limited to 10 requests per minute; it also
+        counts toward the general API limit of 60 requests per minute (the limits are per
+        authenticated user and use different counters).
+
+        Accepted property: a holder of a valid token can refresh it indefinitely while it stays
+        valid; only logout and a web password reset revoke tokens today.
+      responses:
+        '200':
+          description: A new token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+              example:
+                token: 2|example-token-not-a-real-secret
+                expires_at: '2026-06-09T12:00:00.000000Z'
+                user:
+                  id: 1
+                  name: Jane Reader
+                  email: reader@example.com
+        '400':
+          description: The request was not made with a stored bearer token, so there is nothing to refresh.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /me:
+    get:
+      tags: [Auth]
+      operationId: getMe
+      summary: The authenticated user
+      responses:
+        '200':
+          description: The user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+              example:
+                id: 1
+                name: Jane Reader
+                email: reader@example.com
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /systems:
+    get:
+      tags: [Systems]
+      operationId: listSystems
+      summary: All systems
+      description: |
+        Systems with documents, plus every system that has any media item (art, music or
+        maps) filed under it but no documents (count 0). Not paginated. Order is not
+        guaranteed; clients should sort.
+      responses:
+        '200':
+          description: The systems.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/System'
+              example:
+                data:
+                  - system: Dungeons & Dragons
+                    count: 412
+                    thumbnail: "https://thalium.example.com/_libris/.thalium/dungeons & dragons.png"
+                  - system: Traveller
+                    count: 0
+                    thumbnail: data:image/png;base64,iVBORw0KGgo...
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/IndexUnavailable'
+  /systems/{system}/documents:
+    get:
+      tags: [Documents]
+      operationId: listSystemDocuments
+      summary: Documents in a system
+      description: |
+        60 documents per page. Documents are organised as a tag tree. With `tag` omitted
+        (or empty), the response is the top-level documents of the system: documents directly
+        in the system folder (no subdirectory). This is not the same as `tags` being empty in
+        the response, because `Document.tags` drops the last stored tag (the immediate parent
+        folder). With `tag` given, it is the documents carrying that tag. The `tags` list in
+        the response is System-wide tag counts, independent of `tag` and `page`; a client can
+        use it to descend. It holds the 30 most frequent tags, then sorted by key (a rarer tag
+        may be missing). A document's `tags` omit its immediate parent folder, so a document
+        returned for `?tag=Rulebooks` may not list `Rulebooks` itself. `counts` gives the number of items in each section
+        (`documents`, `art`, `music`, `maps`) and respects `tag`: with `tag` given, every
+        count is narrowed to items carrying that tag. Note the asymmetry when `tag` is
+        omitted: every count then covers the whole system, so `counts.documents` is the
+        whole system's document count, while `data` and `meta.total` cover the top-level
+        (untagged) documents only and will usually be smaller.
+        `meta.total` and `counts.documents` are capped at 10,000 by the index; documents past
+        that cap are unreachable by paging. `counts.documents` is null if only its count query
+        fails (the rest of the response is still served).
+        An unknown system returns an empty list, not 404.
+      parameters:
+        - $ref: '#/components/parameters/System'
+        - name: page
+          in: query
+          description: |
+            1-based page number. Empty means omitted (page 1). At most 166: the index cannot
+            page past its 10,000-result window, so a larger value is a `422`.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 166
+            default: 1
+        - name: tag
+          in: query
+          description: |
+            Only documents carrying this tag. When omitted or empty, only top-level documents
+            (directly in the system folder) are returned. Any non-empty value, including `0`,
+            filters by that tag (a folder can be named `0`).
+          schema:
+            type: string
+      responses:
+        '200':
+          description: A page of documents.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ListEnvelope'
+                  - type: object
+                    required: [data, tags, counts]
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Document'
+                      tags:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/TagCount'
+                      counts:
+                        $ref: '#/components/schemas/SectionCounts'
+              example:
+                # `?tag=5e`: every count is narrowed to items carrying that tag.
+                data:
+                  - id: Dungeons & Dragons/5e/Rulebooks/Players Handbook.pdf
+                    title: Player's Handbook
+                    system: Dungeons & Dragons
+                    tags: ['5e']
+                    path: Dungeons & Dragons/5e/Rulebooks/Players Handbook.pdf
+                    thumbnail: https://thalium.example.com/_thumbnails/5d41402abc4b2a76b9719d911017c592.png
+                    page_count: null
+                    file_url: https://thalium.example.com/_libris/Dungeons%20%26%20Dragons/5e/Rulebooks/Players%20Handbook.pdf
+                meta:
+                  page: 1
+                  per_page: 60
+                  total: 120
+                tags:
+                  - key: 5e
+                    doc_count: 120
+                  - key: Rulebooks
+                    doc_count: 38
+                counts:
+                  documents: 120
+                  art: 7
+                  music: 2
+                  maps: 5
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/IndexUnavailable'
+  /document:
+    get:
+      tags: [Documents]
+      operationId: getDocument
+      summary: One document
+      description: |
+        Only documents are returned; the id of a page record is a 404. If the document has no
+        thumbnail yet, one is generated on this request, so the first call can be slow.
+      parameters:
+        - name: id
+          in: query
+          required: true
+          description: The document id (`Document.id`), i.e. its relative library path, which contains slashes and must be URL-encoded. At most 512 characters (a longer value is a `422`).
+          schema:
+            type: string
+            maxLength: 512
+          example: Dungeons & Dragons/5e/Rulebooks/Players Handbook.pdf
+      responses:
+        '200':
+          description: The document.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Document'
+              example:
+                id: Dungeons & Dragons/5e/Rulebooks/Players Handbook.pdf
+                title: Player's Handbook
+                system: Dungeons & Dragons
+                tags: ['5e']
+                path: Dungeons & Dragons/5e/Rulebooks/Players Handbook.pdf
+                thumbnail: https://thalium.example.com/_thumbnails/5d41402abc4b2a76b9719d911017c592.png
+                page_count: null
+                file_url: https://thalium.example.com/_libris/Dungeons%20%26%20Dragons/5e/Rulebooks/Players%20Handbook.pdf
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/IndexUnavailable'
+  /search:
+    get:
+      tags: [Search]
+      operationId: search
+      summary: Full-text search over document pages
+      description: |
+        20 hits per page. `q` is matched as a phrase (Elasticsearch `match_phrase`), not as
+        separate words. `s` restricts to a system, `d` to one document (by document id, i.e. its
+        path, as returned in `facets.documents[].key`), `t` to a tag. Empty `s`, `d`, `t` and
+        `page` values mean omitted. `facets` carry the bucket counts for narrowing the search
+        further; each is capped at 30 buckets. `snippet` is raw text from the PDF with `<em>`
+        highlight tags: clients must not render it as HTML.
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: The search text.
+          schema:
+            type: string
+            minLength: 1
+          example: fireball
+        - name: s
+          in: query
+          description: Restrict to this system.
+          schema:
+            type: string
+        - name: d
+          in: query
+          description: Restrict to this document, by document id (its relative library path).
+          schema:
+            type: string
+        - name: t
+          in: query
+          description: Restrict to this tag.
+          schema:
+            type: string
+        - name: page
+          in: query
+          description: |
+            1-based page number. Empty means omitted (page 1). At most 500: the index cannot
+            page past its 10,000-result window, so a larger value is a `422`.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 1
+      responses:
+        '200':
+          description: A page of hits.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ListEnvelope'
+                  - type: object
+                    required: [data, facets]
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/SearchHit'
+                      facets:
+                        $ref: '#/components/schemas/SearchFacets'
+              example:
+                data:
+                  - document_id: Dungeons & Dragons/5e/Rulebooks/Players Handbook.pdf
+                    title: Player's Handbook
+                    system: Dungeons & Dragons
+                    tags: ['5e', Rulebooks]
+                    page: 241
+                    snippet: 'A bright streak flashes from your pointing finger... <em>Fireball</em>'
+                meta:
+                  page: 1
+                  per_page: 20
+                  total: 57
+                facets:
+                  systems:
+                    - key: Dungeons & Dragons
+                      doc_count: 41
+                  documents:
+                    - key: Dungeons & Dragons/5e/Rulebooks/Players Handbook.pdf
+                      doc_count: 12
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/IndexUnavailable'
+  /systems/{system}/art:
+    get:
+      tags: [Media]
+      operationId: listSystemArt
+      x-status: planned
+      summary: Art in a system
+      description: |
+        NOT IMPLEMENTED YET: planned contract; there is no such route yet (JSON 404).
+        60 items per page, sorted by title then id. An unknown system returns an empty list, not 404.
+      parameters:
+        - $ref: '#/components/parameters/System'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Tag'
+      responses:
+        '200':
+          description: A page of art.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaList'
+              example:
+                data:
+                  - id: 311
+                    title: Dragon Cover
+                    system: Dungeons & Dragons
+                    tags: [cover]
+                    kind: art
+                    url: https://thalium.example.com/_libris/Dungeons%20%26%20Dragons/art/dragon.jpg
+                    thumbnail_url: https://thalium.example.com/_thumbnails/311.png
+                meta:
+                  page: 1
+                  per_page: 60
+                  total: 25
+                tags:
+                  - key: cover
+                    doc_count: 6
+                counts:
+                  documents: 412
+                  art: 25
+                  music: 8
+                  maps: 14
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /systems/{system}/music:
+    get:
+      tags: [Media]
+      operationId: listSystemMusic
+      x-status: planned
+      summary: Music tracks in a system
+      description: |
+        NOT IMPLEMENTED YET: planned contract; there is no such route yet (JSON 404).
+        200 tracks per page. Sorted by `sort` and `dir`; tracks with no value for the
+        sort column always come last, whichever way it is sorted. An unknown system returns an
+        empty list, not 404.
+      parameters:
+        - $ref: '#/components/parameters/System'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Tag'
+        - name: sort
+          in: query
+          description: Sort key. An unknown value falls back to `title`.
+          schema:
+            type: string
+            enum: [track, title, artist, album, length]
+            default: title
+        - name: dir
+          in: query
+          description: Sort direction. An unknown value falls back to `asc`.
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: asc
+      responses:
+        '200':
+          description: A page of tracks.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaList'
+              example:
+                data:
+                  - id: 502
+                    title: Tavern Brawl
+                    system: Dungeons & Dragons
+                    tags: [ambient]
+                    kind: music
+                    url: https://thalium.example.com/_libris/Dungeons%20%26%20Dragons/music/tavern.mp3
+                    thumbnail_url: null
+                    artist: The Bards
+                    album: Roll for Initiative
+                    duration_seconds: 187
+                    track_number: 3
+                meta:
+                  page: 1
+                  per_page: 200
+                  total: 8
+                tags:
+                  - key: ambient
+                    doc_count: 5
+                counts:
+                  documents: 412
+                  art: 25
+                  music: 8
+                  maps: 14
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /systems/{system}/maps:
+    get:
+      tags: [Media]
+      operationId: listSystemMaps
+      x-status: planned
+      summary: Maps in a system
+      description: |
+        NOT IMPLEMENTED YET: planned contract; there is no such route yet (JSON 404).
+        60 items per page, sorted by title then id. Includes maps from the maps tree
+        whose collection carries the system's name. An unknown system returns an empty list,
+        not 404.
+      parameters:
+        - $ref: '#/components/parameters/System'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Tag'
+      responses:
+        '200':
+          description: A page of maps.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaList'
+              example:
+                data:
+                  - id: 640
+                    title: Neverwinter
+                    system: Dungeons & Dragons
+                    tags: [city]
+                    kind: map
+                    url: https://thalium.example.com/_maps/Dungeons%20%26%20Dragons/neverwinter.jpg
+                    thumbnail_url: https://thalium.example.com/_thumbnails/640.png
+                meta:
+                  page: 1
+                  per_page: 60
+                  total: 14
+                tags:
+                  - key: city
+                    doc_count: 4
+                counts:
+                  documents: 412
+                  art: 25
+                  music: 8
+                  maps: 14
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /maps:
+    get:
+      tags: [Media]
+      operationId: listAllMaps
+      x-status: planned
+      summary: Every map, across all systems and collections
+      description: |
+        NOT IMPLEMENTED YET: planned contract; there is no such route yet (JSON 404).
+        60 items per page, sorted by title then id. `system` on each item is null for
+        maps that belong to no system. `counts` is omitted here: it is per-system.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Tag'
+      responses:
+        '200':
+          description: A page of maps.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ListEnvelope'
+                  - type: object
+                    required: [data, tags]
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/MediaItem'
+                      tags:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/TagCount'
+              example:
+                data:
+                  - id: 640
+                    title: Neverwinter
+                    system: Dungeons & Dragons
+                    tags: [city]
+                    kind: map
+                    url: https://thalium.example.com/_maps/Dungeons%20%26%20Dragons/neverwinter.jpg
+                    thumbnail_url: https://thalium.example.com/_thumbnails/640.png
+                meta:
+                  page: 1
+                  per_page: 60
+                  total: 31
+                tags:
+                  - key: city
+                    doc_count: 9
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: 'Token from `POST /login`, sent as `Authorization: Bearer <token>`.'
+  parameters:
+    System:
+      name: system
+      in: path
+      required: true
+      description: |
+        System name, URL-encoded. A client addresses the empty system by sending the
+        literal path segment `null`; an empty segment would be a 404.
+      schema:
+        type: string
+      example: Dungeons%20%26%20Dragons
+    Page:
+      name: page
+      in: query
+      description: 1-based page number. Empty means omitted (page 1).
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    Tag:
+      name: tag
+      in: query
+      description: Only items carrying this tag. Empty means omitted.
+      schema:
+        type: string
+  responses:
+    Unauthenticated:
+      description: Missing, invalid, expired or revoked token. Always JSON, never a redirect.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            message: Unauthenticated.
+    NotFound:
+      description: The resource does not exist.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            message: Document not found.
+    TooManyRequests:
+      description: |
+        Rate limit exceeded: 5 login attempts per minute (every attempt counts) on `POST /login`,
+        or 60 requests per minute on the other endpoints. Wait `Retry-After` seconds.
+      headers:
+        Retry-After:
+          description: Seconds until the limit resets.
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            message: Too Many Attempts.
+    IndexUnavailable:
+      description: |
+        The search index is down or returned a server error. The `code` is `index_unavailable`.
+        Retry later.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - type: object
+                required: [code]
+                properties:
+                  code:
+                    type: string
+                    enum: [index_unavailable]
+          example:
+            message: Search is temporarily unavailable.
+            code: index_unavailable
+    ValidationError:
+      description: Invalid request parameters or body.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            message: The q field is required.
+            errors:
+              q:
+                - The q field is required.
+  schemas:
+    Error:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+        errors:
+          type: object
+          description: Field name to its validation messages.
+          additionalProperties:
+            type: array
+            items:
+              type: string
+    ListMeta:
+      type: object
+      required: [page, per_page, total]
+      properties:
+        page:
+          type: integer
+          minimum: 1
+        per_page:
+          type: integer
+        total:
+          type: integer
+          minimum: 0
+    ListEnvelope:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items: {}
+        meta:
+          $ref: '#/components/schemas/ListMeta'
+    LoginRequest:
+      type: object
+      required: [email, password, device_name]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+        device_name:
+          type: string
+          description: Names the token, e.g. the device model.
+    LoginResponse:
+      type: object
+      required: [token, expires_at, user]
+      properties:
+        token:
+          type: string
+        expires_at:
+          type: [string, 'null']
+          format: date-time
+          description: When the token expires (UTC, ISO 8601). `null` only if the server has expiry disabled.
+        user:
+          $ref: '#/components/schemas/User'
+    User:
+      type: object
+      required: [id, name, email]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+    System:
+      type: object
+      required: [system, count, thumbnail]
+      properties:
+        system:
+          type: string
+          description: |
+            System name. Empty string for the empty system (addressed in paths as the
+            literal segment `null`, not as an empty segment, which would be a 404).
+        count:
+          type: integer
+          description: Number of documents. 0 for systems that only have media.
+        thumbnail:
+          type:
+            - string
+            - 'null'
+          description: |
+            Either an absolute thumbnail URL of the form
+            `<host>/_libris/.thalium/<lowercased system>.png` (fetched with the bearer token) or,
+            whenever that file is missing (media-only systems included), a
+            `data:image/png;base64,...` URI with a generated thumbnail. Unlike `Document.file_url`,
+            this URL is NOT percent-encoded: it contains the system name as is (spaces, `&`, and
+            so on), so a client must encode the path before fetching it.
+    Document:
+      type: object
+      required: [id, title, system, tags, path, thumbnail, page_count, file_url]
+      properties:
+        id:
+          type: string
+          description: The document id. Always equal to `path` (a relative library path containing slashes).
+        title:
+          type: string
+          description: The title as stored in the index (not URL-decoded, so `C++ Primer` and `100% Fun` are returned as they are), the same as `SearchHit.title`.
+        system:
+          type: string
+          description: Empty string for the empty system.
+        tags:
+          type: array
+          description: |
+            Document tags. The last stored tag is dropped, as on the web list. Stored tags are
+            the directory names below the system, so `Sys/5e/Rulebooks/x.pdf` has stored tags
+            `[5e, Rulebooks]` and `tags: ['5e']` here.
+          items:
+            type: string
+        path:
+          type: string
+          description: Path relative to the library root.
+        thumbnail:
+          type:
+            - string
+            - 'null'
+          description: >-
+            Normally an absolute thumbnail URL (`https://thalium.example.com/_thumbnails/<md5>.png`) on
+            this server's host, fetched with the bearer token. A value stored in the index as a
+            file name, or as a URL containing `/_thumbnails/` for another host (for example an
+            index copied from production), is resolved to the current thumbnails location when
+            read; a `data:` URI or an unrecognised value is passed through unchanged. Null when
+            the document has no thumbnail, or when generating one failed (the document is still
+            returned).
+        page_count:
+          type:
+            - integer
+            - 'null'
+          description: Always null in this version; reserved.
+        file_url:
+          type: string
+          format: uri
+          description: Absolute nginx URL of the file (`<host>/_libris/<percent-encoded path>`). Fetch with the bearer token; HTTP Range is supported.
+    SearchHit:
+      type: object
+      required: [document_id, title, system, tags, page, snippet]
+      properties:
+        document_id:
+          type: string
+          description: The document id (its relative library path). Matches `Document.id`; pass to `GET /document`.
+        title:
+          type: string
+          description: Mirrors the web search page. The title is returned as stored, the same as `Document.title`.
+        system:
+          type: string
+        tags:
+          type: array
+          description: Keeps the last stored tag (unlike `Document.tags`, which drops it); mirrors the web search page.
+          items:
+            type: string
+        page:
+          type: integer
+          description: Page number within the document where the match is. A hit without a stored page number is left out of the results.
+        snippet:
+          type: string
+          description: Raw text from the PDF with matches wrapped in `<em>` tags. Do not render as HTML.
+    SearchFacets:
+      type: object
+      required: [systems, documents]
+      properties:
+        systems:
+          type: array
+          items:
+            $ref: '#/components/schemas/Facet'
+        documents:
+          type: array
+          items:
+            $ref: '#/components/schemas/Facet'
+    Facet:
+      type: object
+      required: [key, doc_count]
+      properties:
+        key:
+          type: string
+        doc_count:
+          type: integer
+    TagCount:
+      type: object
+      required: [key, doc_count]
+      properties:
+        key:
+          type: string
+        doc_count:
+          type: integer
+          description: Number of items carrying the tag.
+    SectionCounts:
+      type: object
+      required: [documents, art, music, maps]
+      properties:
+        documents:
+          type: [integer, 'null']
+          description: Number of documents; null when the count could not be determined.
+        art:
+          type: integer
+        music:
+          type: integer
+        maps:
+          type: integer
+    MediaItem:
+      type: object
+      required: [id, title, system, tags, kind, url, thumbnail_url]
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        system:
+          type:
+            - string
+            - 'null'
+          description: Null for maps that belong to no system.
+        tags:
+          type: array
+          items:
+            type: string
+        kind:
+          type: string
+          enum: [art, music, map]
+        url:
+          type: string
+          format: uri
+          description: Absolute nginx URL of the file (`/_libris/...` or `/_maps/...`). Fetch with the bearer token; HTTP Range is supported (verified on staging for `/_libris/`).
+        thumbnail_url:
+          type:
+            - string
+            - 'null'
+          format: uri
+        artist:
+          type:
+            - string
+            - 'null'
+          description: Music only.
+        album:
+          type:
+            - string
+            - 'null'
+          description: Music only.
+        duration_seconds:
+          type:
+            - integer
+            - 'null'
+          description: Music only.
+        track_number:
+          type:
+            - integer
+            - 'null'
+          description: Music only.
+    MediaList:
+      allOf:
+        - $ref: '#/components/schemas/ListEnvelope'
+        - type: object
+          required: [data, tags, counts]
+          properties:
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/MediaItem'
+            tags:
+              type: array
+              items:
+                $ref: '#/components/schemas/TagCount'
+            counts:
+              $ref: '#/components/schemas/SectionCounts'

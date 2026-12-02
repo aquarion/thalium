@@ -49,7 +49,7 @@
 	  	<div class="tags">
 	  	Tags:
 	    @foreach ($tagList as $i_tag)
-		    <a class="btn btn-light @if($active_tag == $i_tag['key']) active @endif" href="{{
+		    <a class="btn btn-light @if((string) $active_tag === (string) $i_tag['key']) active @endif" href="{{
 		    	route('search', [
 		    		'q' => $query,
 		    		's' => $system,

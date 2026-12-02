@@ -118,7 +118,7 @@ class MediaController extends Controller
             $query->where('system', $system);
         }
 
-        if ($tag) {
+        if ($tag !== null) {
             $query->whereJsonContains('tags', $tag);
         }
 

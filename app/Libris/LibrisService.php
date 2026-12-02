@@ -93,9 +93,9 @@ class LibrisService implements LibrisInterface
         Log::debug("[AddDoc] Name: {$parser->title}, System: {$parser->system}, Tags: ".implode(',', $parser->tags));
 
         $image = $this->generateDocThumbnail($parser->filename);
-        $thumbnailURL = $this->saveDocThumbnail($image, $parser->filename);
+        $thumbnailName = $this->saveDocThumbnail($image, $parser->filename);
 
-        $this->indexer->indexDocument($parser, $thumbnailURL);
+        $this->indexer->indexDocument($parser, $thumbnailName);
 
         if ($parseResult) {
             // If we have pages
@@ -342,12 +342,79 @@ class LibrisService implements LibrisInterface
         if ($regen == 'all') {
             return $this->updateDocThumbnail($doc);
         } elseif ($thumbnailUrl) {
-            return $thumbnailUrl;
+            return $this->thumbnailUrl($thumbnailUrl);
         } else {
             return $this->updateDocThumbnail($doc);
         }
 
     }// end getDocThumbnail()
+
+    /**
+     * The absolute thumbnail URL on this server, for a value stored in the index.
+     *
+     * A bare file name, or an absolute URL whose path contains `/_thumbnails/` (stored by an
+     * older version, possibly by another host), is resolved onto the current thumbnails disk URL.
+     * The stored scheme and host are ignored; the rest of the path is kept as stored and a query
+     * string or fragment is carried over. `data:` URIs and unrecognised forms are returned
+     * unchanged; a missing value gives false.
+     *
+     * @return string|false
+     */
+    public function thumbnailUrl($stored)
+    {
+        if ($stored === false || $stored === null || $stored === '') {
+            return false;
+        }
+
+        $stored = (string) $stored;
+        if (str_starts_with($stored, 'data:')) {
+            return $stored;
+        }
+
+        $base = rtrim((string) config('filesystems.disks.thumbnails.url'), '/');
+
+        if (! str_contains($stored, '/') && ! str_contains($stored, ':')) {
+            return $base.'/'.$stored;
+        }
+
+        $parts = parse_url($stored);
+        $remainder = $this->thumbnailRemainder($parts['path'] ?? null);
+        if ($remainder === null) {
+            return $stored;
+        }
+
+        $url = $base.'/'.$remainder;
+        if (isset($parts['query'])) {
+            $url .= '?'.$parts['query'];
+        }
+        if (isset($parts['fragment'])) {
+            $url .= '#'.$parts['fragment'];
+        }
+
+        return $url;
+
+    }// end thumbnailUrl()
+
+    /**
+     * What follows `/_thumbnails/` in a URL path, or null when the path has no such part.
+     */
+    private function thumbnailRemainder($path): ?string
+    {
+        if (! is_string($path)) {
+            return null;
+        }
+
+        $marker = '/_thumbnails/';
+        $at = strpos($path, $marker);
+        if ($at === false) {
+            return null;
+        }
+
+        $remainder = substr($path, $at + strlen($marker));
+
+        return $remainder === '' ? null : $remainder;
+
+    }// end thumbnailRemainder()
 
     public function updateDocThumbnail($doc)
     {
@@ -362,21 +429,38 @@ class LibrisService implements LibrisInterface
 
         $image = $this->generateDocThumbnail($file);
 
-        $thumbnailURL = $this->saveDocThumbnail($image, $file);
+        // No parser for this file type: there is nothing to save.
+        if (! $image instanceof \Imagick) {
+            Log::warning('[updateDocThumbnail] No thumbnail could be generated for '.$file);
 
-        if ($thumbnailURL == $doc['_source']['thumbnail']) {
-            Log::info('[updateDocThumbnail] Filename already set');
-
-            return $thumbnailURL;
+            return false;
         }
 
-        $this->indexer->updateSingleField($doc['_id'], 'thumbnail', $thumbnailURL);
-        Log::info('[updateDocThumbnail] Saved');
+        $thumbnailName = $this->saveDocThumbnail($image, $file);
 
-        return $thumbnailURL;
+        // Only a stored bare name equal to the new one is current: a legacy absolute URL is rewritten to it.
+
+        if ($thumbnailName === ($doc['_source']['thumbnail'] ?? null)) {
+            Log::info('[updateDocThumbnail] Filename already set');
+
+            return $this->thumbnailUrl($thumbnailName);
+        }
+
+        // The thumbnail is already on disk; failing to record it must not fail the read.
+        try {
+            $this->indexer->updateSingleField($doc, 'thumbnail', $thumbnailName);
+            Log::info('[updateDocThumbnail] Saved');
+        } catch (\Throwable $e) {
+            Log::warning('[updateDocThumbnail] Could not store the thumbnail name for '.($doc['_id'] ?? $file).': '.$e->getMessage());
+        }
+
+        return $this->thumbnailUrl($thumbnailName);
 
     }// end updateDocThumbnail()
 
+    /**
+     * Writes the image to the thumbnails disk and returns its bare file name (the value kept in the index).
+     */
     protected function saveDocThumbnail(\Imagick $image, $file)
     {
         if (Storage::disk('libris')->missing($file)) {
@@ -385,11 +469,10 @@ class LibrisService implements LibrisInterface
         }
 
         $thumbnailFileName = md5($file).'.png';
-        $thumbnailURL = Storage::disk('thumbnails')->url($thumbnailFileName);
         Storage::disk('thumbnails')->put($thumbnailFileName, $image);
-        Log::debug('[saveDocThumbnail] saved to '.$thumbnailURL);
+        Log::debug('[saveDocThumbnail] saved '.$thumbnailFileName);
 
-        return $thumbnailURL;
+        return $thumbnailFileName;
 
     }// end saveDocThumbnail()
 

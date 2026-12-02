@@ -10,7 +10,10 @@ class CheckLoginController extends Controller
 {
     public function checkLogin(Request $request)
     {
-        if (Auth::check()) {
+        // Auth::check() is the cookie session (browsers); the sanctum guard is the bearer token
+        // (iOS app). Token requests start no session (StartSessionUnlessBearer, registered with
+        // this route in bootstrap/app.php), so the default guard alone would reject them.
+        if (Auth::check() || Auth::guard('sanctum')->check()) {
             return 'Yes';
         } else {
             abort(401);

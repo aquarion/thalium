@@ -9,7 +9,7 @@
       <ol class="breadcrumb">
         <li class="breadcrumb-item"><a href="{{ route('home') }}">Systems</a></li>
         <li class="breadcrumb-item"><a href="{{ route('system.index', ['system' => $system]) }}" data-section-link>{{ $system }}</a></li>
-        <li class="breadcrumb-item active" aria-current="page">Music{{ $tag ? ': '.$tag : '' }}</li>
+        <li class="breadcrumb-item active" aria-current="page">Music{{ $tag !== null && $tag !== '' ? ': '.$tag : '' }}</li>
       </ol>
     </nav>
 
@@ -55,7 +55,7 @@
       </table>
     @else
       <p class="text-muted">
-        @if ($tag)
+        @if ($tag !== null && $tag !== '')
           No music tagged &ldquo;{{ $tag }}&rdquo;.
           <a href="{{ route('system.music', ['system' => $system]) }}" data-section-link>Show all music</a>
         @else

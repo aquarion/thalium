@@ -50,3 +50,59 @@ system's Maps tab, otherwise they appear only on the root **Maps** page.
 `artisan libris:update_media` (hourly) walks both trees. After deploying, its
 first run reclassifies Art rows that sit under `Maps` folders and removes
 their PDFs from Elasticsearch, so Documents counts drop to match.
+
+## API
+
+A token-authenticated JSON API lives under `/api/v1` for the native iOS app.
+`POST /api/v1/login` (email, password, `device_name`) returns a bearer token; send
+it as `Authorization: Bearer <token>` on every other request. The contract is
+`docs/api/openapi.yaml`. Library files are not served by the API: nginx serves
+them at the `file_url`/`url` addresses in the responses, and the same bearer
+token opens them (nginx asks `/auth/checkLogin`, which accepts a session or a
+Sanctum token; verified on staging, see `docs/api/library-file-serving.md`).
+
+Tokens expire after 90 days (`SANCTUM_TOKEN_EXPIRATION`, in minutes; `0` or `never`
+disables expiry, and any other invalid value falls back to the 90-day default); login
+returns the token's `expires_at`. `POST /api/v1/token/refresh` swaps a token for a new one with a
+fresh lifetime (the old one keeps working for 5 more minutes). Expired tokens get a JSON
+`401` on the API and a `401` on library files (nginx's `auth_request` sends its own 401
+response; the JSON body only comes from API routes). A web password reset revokes all of
+that user's tokens. Expired tokens are pruned daily by the scheduler.
+
+Accepted property: a holder of a valid token can refresh it indefinitely while it stays
+valid. The only revocation tools today are logging out the current token and a web password
+reset (sessions management is tracked in aquarion/thalium issue 1419).
+
+## Universal Links
+
+The native iOS app opens web URLs (Universal Links) and autofills the login
+password (shared web credentials) through Apple's association file, served at
+`GET /.well-known/apple-app-site-association`. It is public (no auth, no
+session, no cookie, no redirect), returns `application/json`, and is built
+from two environment variables, which each host (staging and production) needs
+set to its own values:
+
+- `APPLE_TEAM_ID`: the 10-character Apple Team ID (capitals and digits).
+- `APPLE_APP_BUNDLE_IDS`: comma-separated bundle IDs, e.g. `com.example.thalium`.
+
+If either is missing or invalid the route returns 404 rather than a broken
+file (an invalid bundle ID is skipped and logged as a warning). The paths that
+open in the app are listed in `config/applinks.php`: `/document`, `/system/*`
+and `/search`; the API, login, auth and file-serving prefixes are excluded.
+
+After deploying, check it:
+
+```sh
+curl -si https://<host>/.well-known/apple-app-site-association
+```
+
+It should show `200` and `Content-Type: application/json`. Apple's CDN view,
+which is what iOS actually reads, is
+`https://app-site-association.cdn-apple.com/a/v1/<host>`.
+
+The app needs the Associated Domains entitlement with `applinks:<host>` and
+`webcredentials:<host>`.
+
+To verify: if nginx blocks dot-paths or `/.well-known/`, the vhost in the
+autopelago repo may need a location that passes
+`/.well-known/apple-app-site-association` to the app.

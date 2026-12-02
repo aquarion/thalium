@@ -12,7 +12,8 @@ interface LibrisInterface
     // public function deleteDocument($docId)
     // public function updateDocument($docId, $body)
     // public function deletePage($docId)
-    // public function fetchDocument($id)
+    public function fetchDocument($id);
+
     // public function deleteIndex()
     // public function scanFile($filename)
     // public function dispatchIndexFile($filename)
@@ -28,7 +29,8 @@ interface LibrisInterface
     // public static function tagSort($a, $b)
     public function tagsForSystem($system);
 
-    // public function searchPages($terms, $system, $document, $tag, $page = 1, $size = 60)
+    public function searchPages($terms, $system, $document, $tag, $page = 1, $size = 60);
+
     public function getDocThumbnail($doc, $regen = false);
 
     // public function updateDocThumbnail($doc)

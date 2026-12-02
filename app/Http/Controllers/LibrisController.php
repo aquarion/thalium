@@ -3,9 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Libris\LibrisInterface;
-use App\Models\MediaItem;
-use App\Service\Media\SystemSections;
-use Elastic\Elasticsearch\Response\Elasticsearch;
+use App\Service\LibraryCatalog;
+use App\Service\SearchService;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Log;
@@ -14,114 +13,78 @@ use Illuminate\View\View;
 
 class LibrisController extends Controller
 {
-    public function home(LibrisInterface $libris): View
+    public function home(LibraryCatalog $catalog): View
     {
-        $systems = $libris->systems();
-        $known = array_column($systems, 'system');
-        $appended = false;
-
-        // Systems that only have art or music still need a way in.
-        foreach (MediaItem::systemsWithMedia()->keys() as $system) {
-            if (! in_array($system, $known, true)) {
-                $systems[] = [
-                    'system' => $system,
-                    'count' => 0,
-                    'thumbnail' => $libris->getSystemThumbnail($system),
-                ];
-                $appended = true;
-            }
-        }
-
-        if ($appended) {
-            usort($systems, fn ($a, $b) => strcasecmp($a['system'], $b['system']));
-        }
-
-        return view('sysindex', ['systems' => $systems]);
+        return view('sysindex', ['systems' => $catalog->systems()]);
 
     }// end home()
 
-    public function docsBySystemList(LibrisInterface $libris, Request $request, $system, $view = 'systemGrid')
+    public function docsBySystemList(LibraryCatalog $catalog, Request $request, $system, $view = 'systemGrid')
     {
-        return $this->docsBySystem($libris, $request, $system, 'systemList');
+        return $this->docsBySystem($catalog, $request, $system, 'systemList');
 
     }// end docsBySystemList()
 
-    public function docsBySystem(LibrisInterface $libris, Request $request, $system, $view = 'systemGrid'): View
+    public function docsBySystem(LibraryCatalog $catalog, Request $request, $system, $view = 'systemGrid'): View
     {
-        $page = $request->query('page', 1);
+        // ConvertEmptyStringsToNull turns `?page=` / `?tag=` into null.
+        // Clamped to the last page Elasticsearch will serve (index.max_result_window).
         $perpage = 60;
+        $lastPage = intdiv(SearchService::MAX_RESULT_WINDOW, $perpage);
+        $page = min($lastPage, max(1, (int) ($request->query('page') ?? 1)));
+        $system = $catalog->normaliseSystem($system);
+        // int 0 = untagged (top-level) only; any non-empty string, '0' included, filters by that tag.
+        $tag = $request->query('tag');
+        $tag = is_string($tag) && $tag !== '' ? $tag : 0;
 
-        if ($system == 'null') {
-            $system = '';
-        } else {
-            $system = $system;
-        }
+        $result = $catalog->documentsForSystem($system, $page, $perpage, $tag);
+        $total = $result['total'];
 
-        $tag = $request->query('tag', 0);
-
-        $docresult = [];
-
-        $documents = $libris->docsBySystem($system, $page, $perpage, $tag);
-        $total = $documents['hits']['total']['value'];
-
-        foreach ($documents['hits']['hits'] as $doc) {
-            $tags = $doc['_source']['tags'];
-            array_pop($tags);
-
-            $docresult[] = [
-                'id' => $doc['_id'],
-                'name' => urldecode($doc['_source']['title']),
-                'path' => $doc['_source']['path'],
-                'thumbnail' => $libris->getDocThumbnail($doc),
-                'tags' => $tags,
-                'download' => Storage::disk('libris')->url($doc['_source']['path']),
-            ];
-        }
-
-        $tagList = $libris->tagsForSystem($system, $page, $perpage, $tag);
-
+        // ES caps hits.total (10,000) so pages beyond $lastPage cannot be served: don't advertise them.
         $paginate = new LengthAwarePaginator(
             [],
-            $total,
+            min($total, $lastPage * $perpage),
             $perpage,
             $page,
         );
 
         $paginate->setPath(url()->current());
+        // Keep an active tag filter on the page links (the string '0' is a tag; int 0 is "untagged").
+        if (is_string($tag) && $tag !== '') {
+            $paginate->appends(['tag' => $tag]);
+        }
 
         return view(
             $view,
             [
                 'system' => $system,
                 'tag' => $tag,
-                'tagList' => $tagList,
-                'counts' => app(SystemSections::class)->counts($system, $tag ? (string) $tag : null),
-                'docs' => $docresult,
+                'tagList' => $result['tags'],
+                'counts' => $result['counts'],
+                'docs' => $result['docs'],
                 'page' => $page,
-                'pages' => ceil($total / $perpage),
+                'pages' => min($lastPage, (int) ceil($total / $perpage)),
                 'pagination' => $paginate,
             ]
         );
 
     }// end docsBySystem()
 
-    public function search(LibrisInterface $libris, Request $request): View
+    public function search(SearchService $search, Request $request): View
     {
-        $perpage = 20;
+        $perpage = SearchService::PER_PAGE;
 
         $query = $request->query('q');
         $system = $request->query('s', false);
         $document = $request->query('d', false);
         $tag = $request->query('t', false);
-        $page = $request->query('page', 1);
+        // `?page=` arrives as null; clamp to the window ES will serve rather than 500.
+        $page = min(
+            intdiv(SearchService::MAX_RESULT_WINDOW, $perpage),
+            max(1, (int) ($request->query('page') ?? 1))
+        );
 
-        $result = $libris->searchPages($query, $system, $document, $tag, $page, $perpage);
-
-        // The v8 Elasticsearch client returns a Response object, which can't
-        // be referenced into below; work on a plain array instead.
-        if ($result instanceof Elasticsearch) {
-            $result = $result->asArray();
-        }
+        $result = $search->raw($query, $system, $document, $tag, $page, $perpage);
 
         $total = $result['hits']['total']['value'];
 
@@ -135,7 +98,7 @@ class LibrisController extends Controller
             $appends['d'] = $document;
         }
 
-        if ($tag) {
+        if (is_string($tag) && $tag !== '') {
             $appends['t'] = $tag;
         }
 

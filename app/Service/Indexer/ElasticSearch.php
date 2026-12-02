@@ -53,6 +53,11 @@ class ElasticSearch implements IndexerInterface
             $pageNo = ($pageIndex + 1);
             set_time_limit(30);
 
+            // Blank pages keep their number but have nothing to index
+            if (trim($text) === '') {
+                continue;
+            }
+
             $params = [
                 'index' => $this->elasticSearchIndex,
                 'id' => $parser->filename.'/'.$pageNo,
@@ -447,6 +452,11 @@ class ElasticSearch implements IndexerInterface
 
     public function listDocuments($system, $page = 1, $size = 60, $tag = false)
     {
+        // An illegal value must not quietly mean "no filter".
+        if ($tag !== false && $tag !== 0 && ! (is_string($tag) && $tag !== '')) {
+            throw new \InvalidArgumentException('listDocuments $tag must be false, int 0 or a non-empty string, got '.get_debug_type($tag));
+        }
+
         $from = (($page - 1) * $size);
 
         $params = [
@@ -494,7 +504,8 @@ class ElasticSearch implements IndexerInterface
             ],
         ];
 
-        if ($tag) {
+        // false = no filter, int 0 = untagged only, any non-empty string (including '0') = that tag.
+        if (is_string($tag) && $tag !== '') {
             $params['body']['query']['bool']['must'][] = [
                 'match' => [
                     'tags' => [
@@ -596,7 +607,8 @@ class ElasticSearch implements IndexerInterface
             ];
         }
 
-        if ($tag) {
+        // false = no filter; any non-empty string is a tag, including the string '0'.
+        if (is_string($tag) && $tag !== '') {
             $params['body']['query']['bool']['filter'][] = [
                 'match' => ['tags' => $tag],
             ];

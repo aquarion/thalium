@@ -13,3 +13,4 @@ Schedule::command('libris:update')->daily()->onOneServer()->withoutOverlapping()
 Schedule::command('libris:purge_deleted')->daily()->onOneServer();
 Schedule::command('libris:sweep')->weekly()->onOneServer();
 Schedule::command('libris:update_media')->hourly()->onOneServer()->withoutOverlapping();
+Schedule::command('sanctum:prune-expired --hours=24')->daily()->onOneServer();

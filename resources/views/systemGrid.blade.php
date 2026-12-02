@@ -9,7 +9,7 @@
 <nav aria-label="breadcrumb">
   <ol class="breadcrumb">
     <li class="breadcrumb-item" aria-current="page"><a href="{{ route("home") }}">Systems</a></li>
-    @if ($tag)
+    @if (is_string($tag) && $tag !== '')
       <li class="breadcrumb-item" aria-current="page"> <a href="{{ route("system.index", ['system' => $system ])}}" data-section-link>{{ $system }} </a></li>
       <li class="breadcrumb-item active" aria-current="page"> Tag: {{ $tag }} </li>
     @else
@@ -40,11 +40,15 @@
     @foreach ($docs as $doc)
       <div class="col-sm-6 col-md-4 mb-3 text-center libris-item">
             <a href="{{ $doc['download'] }}" target="_blank">
-              <img src="{{ $doc['thumbnail'] }}" class="book-cover">
+              @if ($doc['thumbnail'])
+                <img src="{{ $doc['thumbnail'] }}" class="book-cover">
+              @else
+                <span class="media-no-thumb">{{ $doc['name'] ? $doc['name'] : '[empty]' }}</span>
+              @endif
             <br/>
             <div class="doc-title">{{ $doc['name'] ? $doc['name'] : '[empty]' }}</a></div>
             @foreach ($doc['tags'] as $tag)
-            <a class="badge text-bg-secondary text-decoration-none" href="{{ route("system.index", ['system' => $system ])}}?tag={{ $tag }}" data-section-link>{{ urldecode($tag) }}</a>
+            <a class="badge text-bg-secondary text-decoration-none" href="{{ route('system.index', ['system' => $system, 'tag' => $tag]) }}" data-section-link>{{ $tag }}</a>
             @endforeach
             <div class="btn-group" role="group" aria-label="Basic example">
               @if (App::environment(['local', 'staging']))

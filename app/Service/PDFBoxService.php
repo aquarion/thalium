@@ -115,18 +115,20 @@ class PDFBoxService extends ParserService
 
         $page = '';
         $pages = [];
+        $started = false;
 
         $separator = "\r\n";
         $line = strtok($output, $separator);
 
+        // Each <div> is one PDF page. Blank pages (covers, full-page images)
+        // must still occupy a slot, otherwise every later page number is too low.
         while ($line !== false) {
             if (substr($line, 0, 4) == '<div') {
-                $page = strip_tags($page);
-                $page = trim($page);
-                if ($page) {
-                    $pages[] = $page;
+                if ($started) {
+                    $pages[] = trim(strip_tags($page));
                 }
 
+                $started = true;
                 $page = '';
             }
 
@@ -134,10 +136,15 @@ class PDFBoxService extends ParserService
             $line = strtok($separator);
         }
 
+        // Flush the final page
+        if ($started) {
+            $pages[] = trim(strip_tags($page));
+        }
+
         $this->pages = $pages;
 
         // LibrisService::indexDocument() treats a falsy result as "no searchable content"
-        return count($this->pages) > 0;
+        return count(array_filter($this->pages, fn ($p) => $p !== '')) > 0;
 
     }// end parsePages()
 

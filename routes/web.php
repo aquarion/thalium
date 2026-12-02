@@ -1,6 +1,5 @@
 <?php
 
-use App\Http\Controllers\Auth;
 use App\Http\Controllers\DebugController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\LibrisController;
@@ -23,9 +22,8 @@ use Illuminate\Support\Facades\Route;
 //     return view('welcome');
 // });
 
+// /auth/checkLogin is registered in bootstrap/app.php (then:), outside the web group
 FacAuth::routes(['register' => false]);
-
-Route::get('/auth/checkLogin', [Auth\CheckLoginController::class, 'checkLogin']);
 
 Route::get('/', [LibrisController::class, 'home'])->name('home')->middleware('auth');
 
