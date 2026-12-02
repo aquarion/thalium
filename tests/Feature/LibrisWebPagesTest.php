@@ -61,7 +61,7 @@ class LibrisWebPagesTest extends TestCase
                 'hits' => [[
                     '_id' => 'S/Maps/My%20Book.pdf',
                     '_source' => [
-                        'title' => 'My%20Book',
+                        'title' => 'My+Book 100%',
                         'path' => 'S/Maps/My Book.pdf',
                         'tags' => ['Maps', 'Extra'],
                     ],
@@ -82,7 +82,7 @@ class LibrisWebPagesTest extends TestCase
         $this->assertSame([['key' => 'Maps', 'doc_count' => 4]], $response->viewData('tagList'));
         $this->assertSame([[
             'id' => 'S/Maps/My%20Book.pdf',
-            'name' => 'My Book',
+            'name' => 'My+Book 100%',
             'path' => 'S/Maps/My Book.pdf',
             'thumbnail' => 'http://thumbs/x.png',
             'tags' => ['Maps'],

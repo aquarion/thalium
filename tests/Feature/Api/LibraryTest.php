@@ -213,7 +213,7 @@ class LibraryTest extends TestCase
     {
         $this->login();
         $this->mockDocs('Dungeons & Dragons', 0, 412, [
-            $this->doc('Dungeons & Dragons/5e/Players Handbook.pdf', 'Player%27s%20Handbook', ['5e', 'rulebook']),
+            $this->doc('Dungeons & Dragons/5e/Players Handbook.pdf', "C++ Player's 100% Handbook", ['5e', 'rulebook']),
         ]);
 
         $json = $this->getJson('/api/v1/systems/'.rawurlencode('Dungeons & Dragons').'/documents')
@@ -236,7 +236,7 @@ class LibraryTest extends TestCase
         $this->assertSame(9, $json['counts']['documents']);
         $this->assertSame([
             'id' => 'Dungeons & Dragons/5e/Players Handbook.pdf',
-            'title' => "Player's Handbook",
+            'title' => "C++ Player's 100% Handbook",
             'system' => 'Dungeons & Dragons',
             'tags' => ['5e'],
             'path' => 'Dungeons & Dragons/5e/Players Handbook.pdf',

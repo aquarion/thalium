@@ -55,7 +55,7 @@ class LibraryCatalogTest extends TestCase
         $this->assertSame('Nulls', $catalog->normaliseSystem('Nulls'));
     }// end test_null_system_means_empty_string()
 
-    public function test_document_name_is_url_decoded_and_last_tag_dropped(): void
+    public function test_document_name_is_kept_as_stored_and_last_tag_dropped(): void
     {
         Storage::fake('libris');
 
@@ -66,7 +66,7 @@ class LibraryCatalogTest extends TestCase
             'total' => ['value' => 1],
             'hits' => [[
                 '_id' => 'S/Maps/My Book.pdf',
-                '_source' => ['title' => 'My%20Book', 'path' => 'S/Maps/My Book.pdf', 'tags' => ['Maps', 'Extra']],
+                '_source' => ['title' => 'My+Book 100%', 'path' => 'S/Maps/My Book.pdf', 'tags' => ['Maps', 'Extra']],
             ]],
         ]]);
         $libris->shouldReceive('getDocThumbnail')->andReturn('http://t/x.png');
@@ -75,12 +75,12 @@ class LibraryCatalogTest extends TestCase
         $result = $this->catalog($libris)->documentsForSystem('S', 1, 60, 0);
 
         $this->assertSame(1, $result['total']);
-        $this->assertSame('My Book', $result['docs'][0]['name']);
+        $this->assertSame('My+Book 100%', $result['docs'][0]['name']);
         $this->assertSame(['Maps'], $result['docs'][0]['tags']);
         $this->assertSame('S/Maps/My Book.pdf', $result['docs'][0]['id']);
         $this->assertSame([['key' => 'Maps', 'doc_count' => 1]], $result['tags']);
         $this->assertSame(['documents' => 5, 'art' => 0, 'music' => 0, 'maps' => 0], $result['counts']);
-    }// end test_document_name_is_url_decoded_and_last_tag_dropped()
+    }// end test_document_name_is_kept_as_stored_and_last_tag_dropped()
 
     public function test_file_url_encodes_each_segment(): void
     {

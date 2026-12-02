@@ -34,7 +34,7 @@ class DocumentTest extends TestCase
                 'doc_type' => 'document',
                 'path' => $path,
                 'system' => 'Sys',
-                'title' => 'A%20Doc',
+                'title' => 'C++ Primer 100% Fun',
                 'tags' => ['rulebook', 'last'],
             ],
         ];
@@ -65,7 +65,7 @@ class DocumentTest extends TestCase
             ->assertOk()
             ->assertExactJson([
                 'id' => 'Sys/doc.pdf',
-                'title' => 'A Doc',
+                'title' => 'C++ Primer 100% Fun',
                 'system' => 'Sys',
                 'tags' => ['rulebook'],
                 'path' => 'Sys/doc.pdf',
@@ -163,7 +163,7 @@ class DocumentTest extends TestCase
             ->json();
 
         $this->assertSame('Sys/doc.pdf', $fromObject['id']);
-        $this->assertSame('A Doc', $fromObject['title']);
+        $this->assertSame('C++ Primer 100% Fun', $fromObject['title']);
         $this->assertSame(['rulebook'], $fromObject['tags']);
 
     }// end test_response_object_gives_same_output_as_array()

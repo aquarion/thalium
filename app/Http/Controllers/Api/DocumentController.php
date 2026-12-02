@@ -41,7 +41,7 @@ class DocumentController extends Controller
 
         return response()->json([
             'id' => $source['path'],
-            'title' => urldecode($source['title'] ?? ''),
+            'title' => (string) ($source['title'] ?? ''),
             'system' => $source['system'] ?? '',
             'tags' => $tags,
             'path' => $source['path'],

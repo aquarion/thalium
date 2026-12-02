@@ -86,7 +86,7 @@ class LibraryCatalog
 
             $docs[] = [
                 'id' => $doc['_id'],
-                'name' => urldecode($source['title'] ?? ''),
+                'name' => (string) ($source['title'] ?? ''),
                 'path' => $source['path'],
                 'thumbnail' => $this->thumbnailFor($doc),
                 'tags' => $tags,
