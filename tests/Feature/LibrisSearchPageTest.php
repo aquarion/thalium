@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Libris\LibrisInterface;
+use App\Service\SearchService;
 use Database\Factories\UserFactory;
 use Elastic\Elasticsearch\Response\Elasticsearch;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -136,8 +137,7 @@ class LibrisSearchPageTest extends TestCase
 
     public function test_search_passes_filters_and_raw_page_and_keeps_them_in_pagination(): void
     {
-        // The web passes the raw query-string value of page through, unconverted.
-        $this->mockSearch($this->esResult(), '2', 'Sys', 'Sys/doc.pdf', 'rulebook');
+        $this->mockSearch($this->esResult(), 2, 'Sys', 'Sys/doc.pdf', 'rulebook');
 
         $expected = $this->expectedDefaults();
         $expected['system'] = 'Sys';
@@ -174,5 +174,40 @@ class LibrisSearchPageTest extends TestCase
 
         $this->get('/search?q=x&s[]=a')->assertServerError();
     }// end test_search_with_array_filter_passes_the_array_through_unchanged()
+
+    public function test_search_tag_zero_is_a_tag_and_kept_in_pagination(): void
+    {
+        $this->mockSearch($this->esResult(), 1, false, false, '0');
+
+        $response = $this->get('/search?q=x&t=0')->assertOk();
+
+        $this->assertSame('0', $response->viewData('active_tag'));
+        $this->assertSame(url('/search').'?q=x&t=0&page=2', $response->viewData('pagination')->url(2));
+    }// end test_search_tag_zero_is_a_tag_and_kept_in_pagination()
+
+    public function test_search_empty_page_is_page_one_not_a_negative_offset(): void
+    {
+        $this->mockSearch($this->esResult(), 1, false, false, false);
+
+        $this->get('/search?q=x&page=')->assertOk();
+    }// end test_search_empty_page_is_page_one_not_a_negative_offset()
+
+    public function test_search_page_is_clamped_to_the_result_window(): void
+    {
+        $last = intdiv(SearchService::MAX_RESULT_WINDOW, SearchService::PER_PAGE);
+        $this->assertSame(500, $last);
+        $this->mockSearch($this->esResult(), $last, false, false, false);
+
+        $this->get('/search?q=x&page=99999')->assertOk();
+    }// end test_search_page_is_clamped_to_the_result_window()
+
+    public function test_search_page_below_one_or_junk_is_page_one(): void
+    {
+        $this->mockSearch($this->esResult(), 1, false, false, false);
+        $this->get('/search?q=x&page=-5')->assertOk();
+
+        $this->mockSearch($this->esResult(), 1, false, false, false);
+        $this->get('/search?q=x&page=abc')->assertOk();
+    }// end test_search_page_below_one_or_junk_is_page_one()
 
 }// end class

@@ -85,4 +85,40 @@ class ElasticSearchPageFilterTest extends TestCase
         $this->assertCount(1, $bool['must']);
         $this->assertCount(1, $bool['filter']);
     }
+
+    /**
+     * @return array<int, mixed> the filter clauses searchPages built
+     */
+    private function searchPagesFilter(mixed $tag): array
+    {
+        $captured = [];
+        $client = Mockery::mock();
+        $client->shouldReceive('search')->once()->andReturnUsing(function ($params) use (&$captured) {
+            $captured = $params['body']['query']['bool']['filter'] ?? [];
+
+            return ['hits' => ['hits' => []]];
+        });
+        ElasticSearchClient::swap($client);
+
+        (new ElasticSearch)->searchPages('x', false, false, $tag);
+
+        return $captured;
+    }
+
+    public function test_search_pages_filters_by_the_tag_string_zero(): void
+    {
+        $this->assertSame([['match' => ['tags' => '0']]], $this->searchPagesFilter('0'));
+    }
+
+    public function test_search_pages_filters_by_an_ordinary_tag(): void
+    {
+        $this->assertSame([['match' => ['tags' => 'Maps']]], $this->searchPagesFilter('Maps'));
+    }
+
+    public function test_search_pages_false_null_and_empty_tags_apply_no_filter(): void
+    {
+        foreach ([false, null, ''] as $tag) {
+            $this->assertSame([], $this->searchPagesFilter($tag));
+        }
+    }
 }

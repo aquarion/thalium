@@ -28,7 +28,11 @@ class LibrisController extends Controller
     public function docsBySystem(LibraryCatalog $catalog, Request $request, $system, $view = 'systemGrid'): View
     {
         // ConvertEmptyStringsToNull turns `?page=` / `?tag=` into null.
-        $page = max(1, (int) ($request->query('page') ?? 1));
+        // Clamped to the last page Elasticsearch will serve (index.max_result_window).
+        $page = min(
+            intdiv(SearchService::MAX_RESULT_WINDOW, 60),
+            max(1, (int) ($request->query('page') ?? 1))
+        );
         $perpage = 60;
         $system = $catalog->normaliseSystem($system);
         // int 0 = untagged (top-level) only; any non-empty string, '0' included, filters by that tag.
@@ -70,7 +74,11 @@ class LibrisController extends Controller
         $system = $request->query('s', false);
         $document = $request->query('d', false);
         $tag = $request->query('t', false);
-        $page = $request->query('page', 1);
+        // `?page=` arrives as null; clamp to the window ES will serve rather than 500.
+        $page = min(
+            intdiv(SearchService::MAX_RESULT_WINDOW, $perpage),
+            max(1, (int) ($request->query('page') ?? 1))
+        );
 
         $result = $search->raw($query, $system, $document, $tag, $page, $perpage);
 
@@ -86,7 +94,7 @@ class LibrisController extends Controller
             $appends['d'] = $document;
         }
 
-        if ($tag) {
+        if (is_string($tag) && $tag !== '') {
             $appends['t'] = $tag;
         }
 

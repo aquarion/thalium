@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Libris\LibrisInterface;
 use App\Models\MediaItem;
 use App\Service\Media\MediaKind;
+use App\Service\SearchService;
 use Database\Factories\UserFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
@@ -119,5 +120,16 @@ class LibrisWebPagesTest extends TestCase
 
         $this->get('/system/S?tag=0')->assertOk();
     }// end test_tag_zero_filters_by_the_string_zero()
+
+    public function test_page_beyond_the_result_window_is_clamped_not_a_500(): void
+    {
+        $last = intdiv(SearchService::MAX_RESULT_WINDOW, 60);
+        $this->assertSame(166, $last);
+        $this->mockEmptySystem(fn ($s, $p, $pp, $t) => $p === $last && $t === 0);
+
+        $response = $this->get('/system/S?page=99999')->assertOk();
+
+        $this->assertSame($last, $response->viewData('page'));
+    }// end test_page_beyond_the_result_window_is_clamped_not_a_500()
 
 }// end class
