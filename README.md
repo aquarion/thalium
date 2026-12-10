@@ -59,17 +59,25 @@ directory that is already waiting is not queued again, for up to 24 hours. A
 `ScanFile` that can't get a slot in its Redis funnel is released and retried, up to
 10 attempts. One that throws, or runs past Horizon's timeout, fails at once.
 
-Jobs queued by a version from before uniqueness (aquarion/thalium issue 1435) carry
-a 24-hour expiry fixed when they were queued, and many are duplicates. After
-deploying that change, clear them and queue the work again:
+To empty the queue, use `libris:clear_queue`, not `horizon:clear`. A unique job's
+lock is only freed when the job finishes or fails, so `horizon:clear` leaves the
+locks of the jobs it deletes, and those files and directories are skipped, without
+a message, for up to 24 hours. `libris:clear_queue` frees each job's lock, then
+clears the queue (waiting, delayed and reserved jobs):
 
 ```sh
-php artisan horizon:clear --queue=default --force
+php artisan libris:clear_queue --force
 php artisan libris:update
 ```
 
 `libris:update` also does everything `libris:update_media` does. The clear removes
-every waiting job on `default`, so check nothing else is queued there first.
+every job on `default`, so check nothing else is queued there first.
+
+Run this once after deploying the change that made the jobs unique (aquarion/thalium
+issue 1435): jobs queued before it carry a 24-hour expiry fixed when they were
+queued, and many are duplicates. A job lost without finishing (a Redis flush, a
+worker killed mid-job) also keeps its lock, and nothing frees it but time: that file
+is not queued again for up to 24 hours.
 
 ## API
 
