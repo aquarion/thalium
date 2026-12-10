@@ -3,8 +3,8 @@
 namespace App\Jobs;
 
 use App\Libris\LibrisInterface;
-use DateTime;
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
@@ -12,7 +12,7 @@ use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Redis;
 
-class ScanFile implements ShouldQueue
+class ScanFile implements ShouldBeUnique, ShouldQueue
 {
     use Dispatchable;
     use InteractsWithQueue;
@@ -31,11 +31,35 @@ class ScanFile implements ShouldQueue
     protected $libris;
 
     /**
-     * The number of seconds after which the job's unique lock will be released.
+     * Seconds before the unique lock lapses if the job never finishes. The lock stops the daily
+     * libris:update and hourly libris:update_media queueing a file that is still waiting, so it
+     * has to outlast a backlog. A release from the funnel keeps it; success or failure frees it.
      *
      * @var int
      */
-    public $uniqueFor = 3600;
+    public $uniqueFor = 86400;
+
+    /**
+     * Attempts, each funnel bounce counting as one. Counted in attempts rather than a retryUntil()
+     * deadline, which is fixed at dispatch: jobs waiting in a backlog expired before they ran.
+     *
+     * @var int
+     */
+    public $tries = 10;
+
+    /**
+     * An exception that escapes handle() fails the job at once: only funnel bounces retry.
+     *
+     * @var int
+     */
+    public $maxExceptions = 1;
+
+    /**
+     * A scan that hit Horizon's timeout would hit it again: fail rather than rerun it.
+     *
+     * @var bool
+     */
+    public $failOnTimeout = true;
 
     /**
      * Create a new job instance.
@@ -80,8 +104,8 @@ class ScanFile implements ShouldQueue
                 function () {
                     try {
                         $this->libris->scanFile($this->filename, $this->source);
-                    } catch (\Exception $e) {
-                        Log::info('[Scanfile] Caught Exception');
+                    } catch (\Throwable $e) {
+                        Log::info('[Scanfile] Caught '.$e::class);
                         $this->fail($e);
 
                         return;
@@ -102,16 +126,6 @@ class ScanFile implements ShouldQueue
         // Log::debug("[ScanFile] Bye ".$this->filename);
 
     }// end handle()
-
-    /**
-     * Determine the time at which the job should timeout.
-     */
-    public function retryUntil(): DateTime
-    {
-        // Log::debug("[ScanFile] Add ".(60*60*24)." secs to ".$this->filename);
-        return now()->addSeconds(60 * 60 * 24)->toDateTime();
-
-    }// end retryUntil()
 
     public function uniqueId()
     {

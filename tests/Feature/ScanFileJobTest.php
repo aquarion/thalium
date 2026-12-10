@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\Jobs\ScanFile;
 use App\Libris\LibrisInterface;
 use Illuminate\Contracts\Queue\Job;
+use Illuminate\Contracts\Queue\ShouldBeUnique;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
 use Mockery;
 use Mockery\MockInterface;
@@ -97,21 +99,20 @@ class ScanFileJobTest extends TestCase
     }
 
     /**
-     * Only \Exception is caught inside the job; anything else escapes handle(), and only the
-     * `finally` clears the limit then.
+     * Errors (a TypeError from a parser, say) fail the job through its own handling too, and the
+     * `finally` still clears the limit.
      */
-    public function test_the_time_limit_is_cleared_when_something_other_than_an_exception_escapes(): void
+    public function test_an_error_fails_the_job_and_clears_the_time_limit(): void
     {
         $this->funnel(true);
-        $thrown = null;
+        $error = new \TypeError('boom');
+        $queueJob = Mockery::mock(Job::class);
+        $queueJob->shouldReceive('fail')->once()->with($error);
+        $job = new ScanFile('S/a.png');
+        $job->setJob($queueJob);
 
-        try {
-            (new ScanFile('S/a.png'))->handle($this->libraryThatArmsALimit(new \TypeError('boom')));
-        } catch (\TypeError $e) {
-            $thrown = $e;
-        }
+        $job->handle($this->libraryThatArmsALimit($error));
 
-        $this->assertNotNull($thrown, 'the TypeError should escape handle()');
         $this->assertSame('0', ini_get('max_execution_time'));
     }
 
@@ -129,5 +130,40 @@ class ScanFileJobTest extends TestCase
         $job->handle($libris);
 
         $this->assertSame('0', ini_get('max_execution_time'));
+    }
+
+    public function test_a_file_already_queued_is_not_queued_again(): void
+    {
+        Queue::fake();
+
+        ScanFile::dispatch('S/a.pdf');
+        ScanFile::dispatch('S/a.pdf');
+        ScanFile::dispatch('S/a.pdf', 'maps');
+
+        Queue::assertPushed(ScanFile::class, 2);
+    }
+
+    /**
+     * The lock has to outlast a backlog, or the hourly update_media queues the file again.
+     */
+    public function test_the_unique_lock_outlasts_a_day_of_backlog(): void
+    {
+        $this->assertInstanceOf(ShouldBeUnique::class, new ScanFile('S/a.pdf'));
+        $this->assertGreaterThanOrEqual(86400, (new ScanFile('S/a.pdf'))->uniqueFor);
+    }
+
+    /**
+     * retryUntil() is fixed at dispatch, so a job waiting in a backlog expired before it ever ran.
+     * Retries are counted in attempts instead: enough for funnel bounces, while an exception or a
+     * worker timeout fails the job at once instead of rerunning a scan that can take 30 minutes.
+     */
+    public function test_retries_are_counted_in_attempts_not_from_dispatch_time(): void
+    {
+        $job = new ScanFile('S/a.pdf');
+
+        $this->assertFalse(method_exists($job, 'retryUntil'));
+        $this->assertGreaterThanOrEqual(5, $job->tries);
+        $this->assertSame(1, $job->maxExceptions);
+        $this->assertTrue($job->failOnTimeout);
     }
 }
