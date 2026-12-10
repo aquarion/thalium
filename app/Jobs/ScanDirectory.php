@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Libris\LibrisInterface;
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
@@ -11,7 +12,7 @@ use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 
-class ScanDirectory implements ShouldQueue
+class ScanDirectory implements ShouldBeUnique, ShouldQueue
 {
     use Dispatchable;
     use InteractsWithQueue;
@@ -19,6 +20,14 @@ class ScanDirectory implements ShouldQueue
     use SerializesModels;
 
     protected $filename;
+
+    /**
+     * Seconds before the unique lock lapses if the job never finishes: the daily libris:update
+     * queues every directory, so a copy still waiting from the day before isn't queued again.
+     *
+     * @var int
+     */
+    public $uniqueFor = 86400;
 
     /**
      * Create a new job instance.
@@ -62,5 +71,11 @@ class ScanDirectory implements ShouldQueue
         }
 
     }// end handle()
+
+    public function uniqueId(): string
+    {
+        return md5($this->filename);
+
+    }// end uniqueId()
 
 }// end class

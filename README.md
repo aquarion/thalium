@@ -51,6 +51,26 @@ system's Maps tab, otherwise they appear only on the root **Maps** page.
 first run reclassifies Art rows that sit under `Maps` folders and removes
 their PDFs from Elasticsearch, so Documents counts drop to match.
 
+## Scan queue
+
+`libris:update` (daily) and `libris:update_media` (hourly) queue `ScanDirectory` and
+`ScanFile` jobs on Horizon's `default` queue. Both jobs are unique: a file or
+directory that is already waiting is not queued again, for up to 24 hours. A
+`ScanFile` that can't get a slot in its Redis funnel is released and retried, up to
+10 attempts. One that throws, or runs past Horizon's timeout, fails at once.
+
+Jobs queued by a version from before uniqueness (aquarion/thalium issue 1435) carry
+a 24-hour expiry fixed when they were queued, and many are duplicates. After
+deploying that change, clear them and queue the work again:
+
+```sh
+php artisan horizon:clear --queue=default --force
+php artisan libris:update
+```
+
+`libris:update` also does everything `libris:update_media` does. The clear removes
+every waiting job on `default`, so check nothing else is queued there first.
+
 ## API
 
 A token-authenticated JSON API lives under `/api/v1` for the native iOS app.
