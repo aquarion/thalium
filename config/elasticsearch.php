@@ -6,6 +6,9 @@ return [
 
     'defaultConnection' => 'default',
 
+    // The index Libris reads and writes. Staging sets its own so it never touches production's.
+    'index' => env('ELASTICSEARCH_INDEX', 'libris'),
+
     'connections' => [
 
         'default' => [

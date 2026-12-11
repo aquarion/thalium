@@ -10,14 +10,18 @@ use Illuminate\Support\Facades\Log;
 
 class ElasticSearch implements IndexerInterface
 {
-    public $elasticSearchIndex = 'libris';
+    public $elasticSearchIndex;
 
     private $pointInTime = false;
 
     /**
      * Create a new class instance.
      */
-    public function __construct() {} // end __construct()
+    public function __construct()
+    {
+        // A blank ELASTICSEARCH_INDEX= gives '', which would make searches span every index.
+        $this->elasticSearchIndex = config('elasticsearch.index') ?: 'libris';
+    } // end __construct()
 
     public function indexDocument(ParserService $parser, $thumbnailURL)
     {
