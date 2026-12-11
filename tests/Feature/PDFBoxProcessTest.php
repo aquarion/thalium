@@ -120,6 +120,26 @@ class PDFBoxProcessTest extends TestCase
     }
 
     /**
+     * A disk that can't open the file fails the parse plainly, and leaves no temp file behind.
+     */
+    public function test_an_unreadable_pdf_fails_the_parse_and_leaves_no_temp_file(): void
+    {
+        $disk = Mockery::mock(Storage::disk('libris'))->makePartial();
+        $disk->shouldReceive('readStream')->with('Sys/book.pdf')->andReturn(null);
+        Storage::set('libris', $disk);
+        $before = glob(sys_get_temp_dir().'/pdfbox-*');
+
+        try {
+            new PDFBoxService('Sys/book.pdf');
+            $this->fail('an unreadable PDF should fail the parse');
+        } catch (LibrisParseFailed $e) {
+            $this->assertStringContainsString('Sys/book.pdf', $e->getMessage());
+        }
+
+        $this->assertSame($before, glob(sys_get_temp_dir().'/pdfbox-*'));
+    }
+
+    /**
      * The thumbnail comes from the parser already built for the scan, not a second one that
      * copies the whole PDF again.
      */

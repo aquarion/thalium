@@ -29,12 +29,17 @@ class PDFBoxService extends ParserService
         $this->tempFile = tempnam(sys_get_temp_dir(), 'pdfbox-');
         $source = Storage::disk($this->disk)->readStream($this->filename);
         $target = fopen($this->tempFile, 'wb');
+        $copied = is_resource($source) && is_resource($target)
+            && stream_copy_to_stream($source, $target) !== false;
+        is_resource($source) && fclose($source);
+        is_resource($target) && fclose($target);
 
-        try {
-            stream_copy_to_stream($source, $target);
-        } finally {
-            fclose($source);
-            fclose($target);
+        // __destruct() doesn't run when the constructor throws: remove the temp file here.
+        if (! $copied) {
+            unlink($this->tempFile);
+            $this->tempFile = '';
+
+            throw new Exceptions\LibrisParseFailed("Could not copy {$this->filename} to a temp file");
         }
 
     }// end __construct()
