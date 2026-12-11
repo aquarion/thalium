@@ -3,7 +3,9 @@
 namespace App\Service;
 
 use App\Exceptions;
+use Illuminate\Process\Exceptions\ProcessTimedOutException;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
 
 class PDFBoxService extends ParserService
@@ -23,48 +25,72 @@ class PDFBoxService extends ParserService
         set_time_limit(120);
         ini_set('memory_limit', '2G');
 
+        // Stream the copy: a large PDF read into a string costs its whole size in PHP memory.
         $this->tempFile = tempnam(sys_get_temp_dir(), 'pdfbox-');
-        $PDFContent = Storage::disk($this->disk)->get($this->filename);
-        file_put_contents($this->tempFile, $PDFContent);
+        $source = Storage::disk($this->disk)->readStream($this->filename);
+        $target = fopen($this->tempFile, 'wb');
+
+        try {
+            stream_copy_to_stream($source, $target);
+        } finally {
+            fclose($source);
+            fclose($target);
+        }
 
     }// end __construct()
 
-    private function exec($cmd)
+    /**
+     * Run a command without a shell, so a kill reaches the program itself. stdout and stderr are
+     * read together (PDFBox can write far more to stderr than a pipe holds), and the process is
+     * killed if it outruns the timeout.
+     *
+     * @param  list<string>  $command
+     * @return array{STDOUT: string, STDERR: string, return_value: int}
+     */
+    private function exec(array $command): array
     {
-        $descriptorspec = [
-            0 => ['pipe', 'r'], // STDIN
-            1 => ['pipe', 'w'], // STDOUT
-            2 => ['pipe', 'w'], // STDERR
-        ];
-        $cwd = getcwd();
-        $env = null;
+        $timeout = (int) config('services.pdfbox.timeout');
 
-        $return = [
-            'STDOUT' => '',
-            'STDERR' => '',
-            'return_value' => 127,
-        ];
+        try {
+            $result = Process::timeout($timeout)->run($command);
+        } catch (ProcessTimedOutException $e) {
+            Log::error("[PDFBox] {$this->filename}: {$command[0]} timed out after {$timeout}s and was killed");
 
-        $proc = proc_open($cmd, $descriptorspec, $pipes, $cwd, $env);
-        if (is_resource($proc)) {
-            // Output test:
-            $return['STDOUT'] = stream_get_contents($pipes[1]);
-            $return['STDERR'] = stream_get_contents($pipes[2]);
-            $return['return_value'] = proc_close($proc);
+            throw new Exceptions\LibrisParseFailed("{$command[0]} timed out after {$timeout}s", 0, $e);
         }
 
-        return $return;
+        return [
+            'STDOUT' => $result->output(),
+            'STDERR' => $result->errorOutput(),
+            'return_value' => $result->exitCode() ?? 127,
+        ];
 
     }// end exec()
 
+    /**
+     * @return list<string>
+     */
+    private function pdfboxCommand(string $command, string $file): array
+    {
+        return [
+            config('services.pdfbox.java'),
+            '-Xmx'.config('services.pdfbox.max_heap'),
+            // One GC thread and the smallest footprint: this is a short batch job, not a server.
+            '-XX:+UseSerialGC',
+            '-cp',
+            $this->pdfboxBin.'/*',
+            'org.apache.pdfbox.tools.PDFBox',
+            ...preg_split('/\s+/', trim($command)),
+            // PDFBox 3's CLI requires -i for the input file; a bare path prints usage and exits 0 with no output
+            '-i='.$file,
+        ];
+
+    }// end pdfboxCommand()
+
     public function run_pdfbox($command)
     {
-        // PDFBox 3's CLI requires -i for the input file; a bare path prints usage and exits 0 with no output
-        $PDFBoxExecTemplate = "/usr/bin/java -cp '%s/*' org.apache.pdfbox.tools.PDFBox %s -i=\"%s\"";
-
-        $cmd = sprintf($PDFBoxExecTemplate, $this->pdfboxBin, $command, $this->tempFile);
-        Log::Info($cmd);
-        // exec($cmd, $outputRef, $return);
+        $cmd = $this->pdfboxCommand($command, $this->tempFile);
+        Log::Info(implode(' ', $cmd));
         $PDFBoxExecute = $this->exec($cmd);
 
         if ($PDFBoxExecute['return_value'] > 0) {
@@ -75,10 +101,7 @@ class PDFBoxService extends ParserService
                 Log::Info('Trying pdftk...');
                 $this->pdkTemp = tempnam(sys_get_temp_dir(), 'pdftk-');
 
-                $pdftkExecTemplate = 'pdftk %s input_pw output %s';
-                $pdftkCmd = sprintf($pdftkExecTemplate, $this->tempFile, $this->pdkTemp);
-
-                $pdftkResult = $this->exec($pdftkCmd);
+                $pdftkResult = $this->exec(['pdftk', $this->tempFile, 'input_pw', 'output', $this->pdkTemp]);
                 if ($pdftkResult['return_value'] > 0) {
                     Log::error('PDFTK Error Parsing PDF '.$this->filename);
                     Log::Error($pdftkResult['STDOUT']);
@@ -86,8 +109,7 @@ class PDFBoxService extends ParserService
                     throw new Exceptions\LibrisParseFailed($error);
                 }
 
-                $cmd = sprintf($PDFBoxExecTemplate, $this->pdfboxBin, $command, $this->pdkTemp);
-                $retryPDFBoxExec = $this->exec($cmd);
+                $retryPDFBoxExec = $this->exec($this->pdfboxCommand($command, $this->pdkTemp));
 
                 if ($retryPDFBoxExec['return_value'] > 0) {
                     Log::error('PDFBox + PDFTK Error Parsing PDF '.$this->filename);
@@ -194,6 +216,11 @@ class PDFBoxService extends ParserService
     {
         if ($this->tempFile) {
             unlink($this->tempFile);
+        }
+
+        // The decrypted copy pdftk writes for a permission-locked PDF.
+        if ($this->pdkTemp && file_exists($this->pdkTemp)) {
+            unlink($this->pdkTemp);
         }
 
         if (file_exists($this->tempFile.'.dir')) {
