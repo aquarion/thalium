@@ -19,7 +19,8 @@ class ElasticSearch implements IndexerInterface
      */
     public function __construct()
     {
-        $this->elasticSearchIndex = config('elasticsearch.index', 'libris');
+        // A blank ELASTICSEARCH_INDEX= gives '', which would make searches span every index.
+        $this->elasticSearchIndex = config('elasticsearch.index') ?: 'libris';
     } // end __construct()
 
     public function indexDocument(ParserService $parser, $thumbnailURL)

@@ -18,4 +18,11 @@ class ElasticSearchIndexNameTest extends TestCase
 
         $this->assertSame('libris-staging', (new ElasticSearch)->elasticSearchIndex);
     }
+
+    public function test_a_blank_index_falls_back_to_libris(): void
+    {
+        config(['elasticsearch.index' => '']);
+
+        $this->assertSame('libris', (new ElasticSearch)->elasticSearchIndex);
+    }
 }
