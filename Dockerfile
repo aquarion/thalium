@@ -6,7 +6,13 @@ COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
 ARG APP_ENV=production
-RUN npm run build
+ARG APP_NAME=Thalium
+ARG APP_VERSION=dev
+ARG APP_PR_NUMBER=
+ARG APP_BRANCH=
+# Browser error reporting (resources/js/app.js). Empty disables it; CI sets it for staging and production.
+ARG VITE_OTEL_EXPORTER_OTLP_ENDPOINT=
+RUN VITE_APP_NAME=$APP_NAME VITE_APP_VERSION=$APP_VERSION VITE_APP_ENV=$APP_ENV VITE_APP_PR_NUMBER=$APP_PR_NUMBER VITE_APP_BRANCH=$APP_BRANCH VITE_OTEL_EXPORTER_OTLP_ENDPOINT=$VITE_OTEL_EXPORTER_OTLP_ENDPOINT npm run build
 
 FROM dunglas/frankenphp:1-php8.4-alpine
 WORKDIR /var/www/html
@@ -111,7 +117,7 @@ ENV APP_VERSION=$APP_VERSION
 ENV APP_PR_NUMBER=$APP_PR_NUMBER
 ENV APP_BRANCH=$APP_BRANCH
 
-ENV OTEL_RESOURCE_ATTRIBUTES="service.version=$APP_VERSION,service.environment=$APP_ENV,service.name=$APP_NAME,service.revision=$APP_PR_NUMBER,service.branch=$APP_BRANCH"
+ENV OTEL_RESOURCE_ATTRIBUTES="service.version=$APP_VERSION,deployment.environment=$APP_ENV,service.environment=$APP_ENV,service.name=$APP_NAME,service.revision=$APP_PR_NUMBER,service.branch=$APP_BRANCH"
 
 LABEL org.opencontainers.image.version=$APP_VERSION \
       org.opencontainers.image.revision=$APP_PR_NUMBER \
