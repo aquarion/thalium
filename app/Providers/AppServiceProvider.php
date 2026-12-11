@@ -2,10 +2,12 @@
 
 namespace App\Providers;
 
+use App\Support\WorkerTelemetry;
 use Elastic\Elasticsearch\Client;
 use Elastic\Elasticsearch\ClientBuilder;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Broadcast;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 use Monolog\Handler\StreamHandler;
@@ -51,6 +53,8 @@ class AppServiceProvider extends ServiceProvider
 
             return $builder->setLogger($logger)->build();
         });
+
+        $this->app->singleton(WorkerTelemetry::class);
     } // end register()
 
     /**
@@ -59,6 +63,8 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Paginator::useBootstrap();
+
+        Event::subscribe(WorkerTelemetry::class);
 
         View::share('adobe_client_id', env('ADOBE_CLIENT_ID', false));
         View::share('app_env', env('APP_ENV', false));

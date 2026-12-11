@@ -79,6 +79,24 @@ queued, and many are duplicates. A job lost without finishing (a Redis flush, a
 worker killed mid-job) also keeps its lock, and nothing frees it but time: that file
 is not queued again for up to 24 hours.
 
+### Worker telemetry
+
+With OpenTelemetry on, `App\Support\WorkerTelemetry` reports how jobs and workers
+end, so memory trouble shows up in SigNoz (service `thalium`):
+
+- Each job's `process queues:default` span has `process.memory.peak` (bytes). A job
+  that peaks at 80% or more of PHP's `memory_limit` logs a `[Worker] … peaked at`
+  warning.
+- Logs written during a job carry `job.name` and `job.id` in their context. That
+  includes Laravel's error for a fatal "Allowed memory size exhausted".
+- A job that dies of a fatal error or a timeout has its span ended with an error
+  status, instead of the span being lost with the process.
+- A worker that stops for Horizon's memory limit logs a `[Worker] Stopping` warning,
+  and a timeout logs `[Worker] … timed out`.
+
+The worker container being killed outright (out of memory in Docker or the kernel)
+can't be reported from inside. That needs container metrics from the collector.
+
 ## API
 
 A token-authenticated JSON API lives under `/api/v1` for the native iOS app.

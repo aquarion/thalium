@@ -22,6 +22,16 @@ return [
             'level' => 'warning',
         ],
 
+        // PHP deprecation warnings. Defined here rather than left to Laravel, which adds it at
+        // runtime to the base application's config: under Octane the log manager reads each
+        // request's sandbox copy instead, finds no such channel, and logs "Unable to create
+        // configured logger" at emergency level in place of the deprecation.
+        'deprecations' => [
+            'driver' => 'stack',
+            'channels' => explode(',', (string) env('LOG_DEPRECATIONS_STACK', env('LOG_STACK', 'single'))),
+            'ignore_exceptions' => false,
+        ],
+
         'daily' => [
             'driver' => 'daily',
             'path' => storage_path('logs/'.$logname.'laravel.log'),
