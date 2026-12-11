@@ -6,54 +6,33 @@ use App\Facades\Elasticsearch as ElasticSearchClient;
 use App\Service\Indexer\ElasticSearch;
 use Elastic\Elasticsearch\Exception\ClientResponseException;
 use Mockery;
-use Mockery\MockInterface;
 use Tests\TestCase;
 
 class ElasticSearchSetupTest extends TestCase
 {
-    private function swapClient(int $getPipelineStatus): MockInterface
+    /**
+     * Pages are indexed without an ingest pipeline, so setup never touches pipelines: the app's
+     * Elasticsearch user has no cluster privileges for them.
+     */
+    public function test_setup_maps_the_page_text_and_does_not_touch_pipelines(): void
     {
-        $ingest = Mockery::mock();
-        $ingest->shouldReceive('getPipeline')->andThrow(new ClientResponseException('denied', $getPipelineStatus));
-
+        $mapping = null;
         $indices = Mockery::mock();
-        $indices->shouldReceive('putMapping')->once();
-
+        $indices->shouldReceive('putMapping')->once()->andReturnUsing(function ($params) use (&$mapping) {
+            $mapping = $params['body']['properties'];
+        });
         $client = Mockery::mock();
         $client->shouldReceive('indices')->andReturn($indices);
-        $client->shouldReceive('ingest')->andReturn($ingest);
+        $client->shouldNotReceive('ingest');
         ElasticSearchClient::swap($client);
 
-        return $ingest;
-    }
-
-    public function test_setup_carries_on_when_the_app_user_cannot_read_pipelines(): void
-    {
-        $ingest = $this->swapClient(403);
-        $ingest->shouldNotReceive('putPipeline');
-
         (new ElasticSearch)->setup();
 
-        $this->addToAssertionCount(1); // setup() did not throw; Mockery verifies putPipeline was not called
-    }
-
-    public function test_setup_creates_the_pipeline_when_it_is_missing(): void
-    {
-        $ingest = $this->swapClient(404);
-        $ingest->shouldReceive('putPipeline')->once();
-
-        (new ElasticSearch)->setup();
-
-        $this->addToAssertionCount(1);
-    }
-
-    public function test_setup_rethrows_other_errors(): void
-    {
-        $this->swapClient(500);
-
-        $this->expectException(ClientResponseException::class);
-
-        (new ElasticSearch)->setup();
+        // The same mapping the pipeline's output got dynamically, so existing indexes accept it.
+        $this->assertSame([
+            'type' => 'text',
+            'fields' => ['keyword' => ['type' => 'keyword', 'ignore_above' => 256]],
+        ], $mapping['attachment']['properties']['content']);
     }
 
     private function indexerWithOpenPointInTime(int $closeStatus): ElasticSearch

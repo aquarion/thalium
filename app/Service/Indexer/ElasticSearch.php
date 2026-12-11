@@ -66,10 +66,11 @@ class ElasticSearch implements IndexerInterface
                 'index' => $this->elasticSearchIndex,
                 'id' => $parser->filename.'/'.$pageNo,
                 'routing' => $parser->filename,
-                'pipeline' => 'attachment_pipeline',
                 'body' => [
                     'doc_type' => 'page',
-                    'data' => base64_encode($text),
+                    // Written where search reads it. Pages used to go through an ingest pipeline
+                    // whose attachment processor (Tika) put the text here after parsing it again.
+                    'attachment' => ['content' => $text],
                     'pageNo' => $pageNo,
                     'path' => $parser->filename,
                     'system' => $parser->system,
@@ -289,7 +290,6 @@ class ElasticSearch implements IndexerInterface
     public function setup()
     {
         $this->updateIndex();
-        $this->createPipeline();
     } // end setup()
 
     public function updateIndex()
@@ -311,6 +311,17 @@ class ElasticSearch implements IndexerInterface
                     'doc_type' => ['type' => 'keyword'],
                     'pageNo' => ['type' => 'integer'],
                     'thumbnail' => ['type' => 'text'],
+
+                    // Page text. This is the mapping the old pipeline's output got dynamically, so
+                    // indexes built that way accept it unchanged.
+                    'attachment' => [
+                        'properties' => [
+                            'content' => [
+                                'type' => 'text',
+                                'fields' => ['keyword' => ['type' => 'keyword', 'ignore_above' => 256]],
+                            ],
+                        ],
+                    ],
 
                     'page_relation' => [
                         'type' => 'join',
@@ -345,54 +356,6 @@ class ElasticSearch implements IndexerInterface
 
         return ElasticSearchClient::indices()->delete(['index' => $this->elasticSearchIndex]);
     } // end deleteIndex()
-
-    public function updatePipeline()
-    {
-        Log::info('Update Pipeline');
-        $params = [
-            'id' => 'attachment_pipeline',
-            'body' => [
-                'description' => 'my attachment ingest processor',
-                'processors' => [
-                    [
-                        'attachment' => ['field' => 'data'],
-                    ],
-                    [
-                        'remove' => ['field' => 'data'],
-                    ],
-                ],
-            ],
-        ];
-
-        $result = ElasticSearchClient::ingest()->putPipeline($params);
-    } // end updatePipeline()
-
-    private function createPipeline()
-    {
-
-        // If it's missing, create it.
-        try {
-            Log::info('Create Pipeline');
-            $params = ['id' => 'attachment_pipeline'];
-
-            $hasPipeline = ElasticSearchClient::ingest()->getPipeline($params);
-
-            return;
-        } catch (ClientResponseException $e) {
-            if ($e->getCode() === 403) {
-                // The app's ES role has no cluster privileges for pipelines; libris:index:create sets it up with admin credentials
-                Log::warning('No permission to check attachment_pipeline; assuming it exists');
-
-                return;
-            }
-
-            if ($e->getCode() !== 404) {
-                throw $e;
-            }
-
-            $this->updatePipeline();
-        }
-    } // end createPipeline()
 
     public function listSystems()
     {

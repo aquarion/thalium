@@ -19,7 +19,7 @@ class LibrisCreate extends Command
      *
      * @var string
      */
-    protected $description = 'Create/Update Libris index and pipelines';
+    protected $description = 'Create/Update the Libris index and its mapping';
 
     /**
      * Create a new command instance.
@@ -39,8 +39,7 @@ class LibrisCreate extends Command
     {
         $indexer = $libris->getIndexer();
         $indexer->updateIndex();
-        $indexer->updatePipeline();
-        $this->info('Successfully created/updated index and pipelines');
+        $this->info('Successfully created/updated index');
 
         return 0;
 
