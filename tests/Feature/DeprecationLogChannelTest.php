@@ -27,4 +27,9 @@ class DeprecationLogChannelTest extends TestCase
         $this->assertNotContains('emergency', $levels);
         $this->assertContains('warning', $levels);
     }
+
+    public function test_deprecations_are_discarded_unless_a_channel_is_configured(): void
+    {
+        $this->assertSame(['null'], config('logging.channels.deprecations.channels'));
+    }
 }
