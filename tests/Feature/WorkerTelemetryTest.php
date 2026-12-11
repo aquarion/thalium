@@ -5,12 +5,11 @@ namespace Tests\Feature;
 use App\Support\WorkerTelemetry;
 use Illuminate\Contracts\Queue\Job;
 use Illuminate\Log\Events\MessageLogged;
-use Illuminate\Queue\Events\JobFailed;
-use Illuminate\Queue\Events\JobProcessed;
+use Illuminate\Queue\Events\JobAttempted;
 use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Queue\Events\JobTimedOut;
+use Illuminate\Queue\Events\Looping;
 use Illuminate\Queue\Events\WorkerStopping;
-use Illuminate\Queue\TimeoutExceededException;
 use Illuminate\Queue\WorkerOptions;
 use Illuminate\Queue\WorkerStopReason;
 use Illuminate\Support\Facades\Event;
@@ -85,18 +84,35 @@ class WorkerTelemetryTest extends TestCase
         return array_values(array_filter($this->logged, fn (MessageLogged $log) => $log->level === $level));
     }
 
-    public function test_job_logs_carry_the_job_name_until_it_finishes(): void
+    public function test_job_logs_carry_the_job_name_until_the_worker_moves_on(): void
     {
         $telemetry = app(WorkerTelemetry::class);
         $job = $this->job();
+        $tagged = ['job.name' => 'App\Jobs\ScanFile', 'job.id' => 'job-1'];
 
         $telemetry->jobStarting(new JobProcessing('redis', $job));
         Log::info('inside');
-        $telemetry->jobFinished(new JobProcessed('redis', $job));
-        Log::info('outside');
+        $telemetry->jobFinished(new JobAttempted('redis', $job, new \RuntimeException('nope')));
+        // The worker reports the job's exception after the attempt has ended.
+        Log::error('nope');
+        event(new Looping('redis', 'default'));
+        Log::info('idle');
 
-        $this->assertSame(['job.name' => 'App\Jobs\ScanFile', 'job.id' => 'job-1'], $this->logged[0]->context);
-        $this->assertSame([], $this->logged[1]->context);
+        $this->assertSame($tagged, $this->logged[0]->context);
+        $this->assertSame($tagged, $this->logged[1]->context);
+        $this->assertSame([], $this->logged[2]->context);
+    }
+
+    public function test_worker_stopping_clears_the_job_context(): void
+    {
+        $telemetry = app(WorkerTelemetry::class);
+
+        $telemetry->jobStarting(new JobProcessing('redis', $this->job()));
+        $telemetry->jobFinished(new JobAttempted('redis', $this->job()));
+        $telemetry->workerStopping(new WorkerStopping(0, new WorkerOptions, WorkerStopReason::Interrupted));
+        Log::info('stopped');
+
+        $this->assertSame([], end($this->logged)->context);
     }
 
     public function test_finished_job_span_records_peak_memory(): void
@@ -105,7 +121,7 @@ class WorkerTelemetryTest extends TestCase
         $telemetry = app(WorkerTelemetry::class);
 
         $telemetry->jobStarting(new JobProcessing('redis', $this->job()));
-        $telemetry->jobFinished(new JobProcessed('redis', $this->job()));
+        $telemetry->jobFinished(new JobAttempted('redis', $this->job()));
         $this->span->end();
 
         $peak = $this->exportedSpans()[0]->getAttributes()->get('process.memory.peak');
@@ -121,7 +137,7 @@ class WorkerTelemetryTest extends TestCase
         // Just above what's in use, so the job's peak is well past 80% of it.
         ini_set('memory_limit', (string) (int) (memory_get_usage(true) * 1.1 + 4 * 1024 * 1024));
 
-        $telemetry->jobFinished(new JobProcessed('redis', $this->job()));
+        $telemetry->jobFinished(new JobAttempted('redis', $this->job()));
 
         $warnings = $this->logsAt('warning');
         $this->assertCount(1, $warnings);
@@ -134,7 +150,7 @@ class WorkerTelemetryTest extends TestCase
         $telemetry = app(WorkerTelemetry::class);
 
         $telemetry->jobStarting(new JobProcessing('redis', $this->job()));
-        $telemetry->jobFinished(new JobProcessed('redis', $this->job()));
+        $telemetry->jobFinished(new JobAttempted('redis', $this->job()));
 
         $this->assertSame([], $this->logsAt('warning'));
     }
@@ -146,9 +162,9 @@ class WorkerTelemetryTest extends TestCase
         $job = $this->job();
 
         $telemetry->jobStarting(new JobProcessing('redis', $job));
-        // The worker marks the job failed before it reports the timeout.
-        $telemetry->jobFinished(new JobFailed('redis', $job, new TimeoutExceededException('timed out')));
         $telemetry->jobTimedOut(new JobTimedOut('redis', $job, 1800));
+        // Only reached when the worker doesn't kill itself on a timeout: the job throws instead.
+        $telemetry->jobFinished(new JobAttempted('redis', $job, new \RuntimeException('timed out')));
 
         $spans = $this->exportedSpans();
         $this->assertCount(1, $spans);
@@ -157,17 +173,20 @@ class WorkerTelemetryTest extends TestCase
         $this->assertCount(1, $this->logsAt('error'));
     }
 
-    public function test_failed_job_does_not_end_the_span_itself(): void
+    public function test_job_that_throws_is_finished_and_its_span_left_to_the_instrumentation(): void
     {
+        // Covers jobs released for a retry, which fire neither JobProcessed nor JobFailed.
         $this->startJobSpan();
         $telemetry = app(WorkerTelemetry::class);
         $job = $this->job();
 
         $telemetry->jobStarting(new JobProcessing('redis', $job));
-        $telemetry->jobFinished(new JobFailed('redis', $job, new \RuntimeException('nope')));
+        $telemetry->jobFinished(new JobAttempted('redis', $job, new \RuntimeException('nope')));
 
         // The queue instrumentation ends it, as for any job.
         $this->assertSame([], $this->exportedSpans());
+        $this->span->end();
+        $this->assertIsInt($this->exportedSpans()[0]->getAttributes()->get('process.memory.peak'));
     }
 
     public function test_shutdown_without_a_fatal_error_leaves_the_span_alone(): void
@@ -207,7 +226,7 @@ class WorkerTelemetryTest extends TestCase
 
     public function test_subscriber_is_registered(): void
     {
-        foreach ([JobProcessing::class, JobProcessed::class, JobFailed::class, JobTimedOut::class, WorkerStopping::class] as $event) {
+        foreach ([JobProcessing::class, JobAttempted::class, JobTimedOut::class, Looping::class, WorkerStopping::class] as $event) {
             $this->assertTrue(Event::hasListeners($event), "No listener for {$event}");
         }
     }

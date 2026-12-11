@@ -3,12 +3,11 @@
 namespace App\Support;
 
 use Illuminate\Contracts\Events\Dispatcher;
-use Illuminate\Queue\Events\JobFailed;
-use Illuminate\Queue\Events\JobProcessed;
+use Illuminate\Queue\Events\JobAttempted;
 use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Queue\Events\JobTimedOut;
+use Illuminate\Queue\Events\Looping;
 use Illuminate\Queue\Events\WorkerStopping;
-use Illuminate\Queue\TimeoutExceededException;
 use Illuminate\Queue\WorkerStopReason;
 use Illuminate\Support\Facades\Log;
 use OpenTelemetry\API\Globals;
@@ -22,8 +21,10 @@ use OpenTelemetry\API\Trace\StatusCode;
  *
  * - Each job's span gets its peak memory, and a warning is logged when a job
  *   comes close to PHP's memory_limit.
- * - Logs written while a job runs (including Laravel's report of a fatal
- *   "Allowed memory size exhausted") carry the job's name and id.
+ * - Logs written while a job runs carry the job's name and id, until the worker
+ *   moves on. That includes the worker's report of the job's exception, written
+ *   after the attempt ends, and Laravel's report of a fatal "Allowed memory
+ *   size exhausted".
  * - A job that dies of a fatal error or a timeout has its span ended as an
  *   error. Otherwise the span is never ended, and never exported.
  * - A worker stopping for its memory limit, or killed for a timeout, is logged.
@@ -46,9 +47,11 @@ class WorkerTelemetry
     public function subscribe(Dispatcher $events): void
     {
         $events->listen(JobProcessing::class, $this->jobStarting(...));
-        $events->listen(JobProcessed::class, $this->jobFinished(...));
-        $events->listen(JobFailed::class, $this->jobFinished(...));
+        // Fired once at the end of every attempt: success, failure, or release for a retry.
+        $events->listen(JobAttempted::class, $this->jobFinished(...));
         $events->listen(JobTimedOut::class, $this->jobTimedOut(...));
+        // Top of the worker's loop: the last job's exception, if any, has been reported.
+        $events->listen(Looping::class, $this->clearLogContext(...));
         $events->listen(WorkerStopping::class, $this->workerStopping(...));
     }
 
@@ -73,10 +76,10 @@ class WorkerTelemetry
         ]);
     }
 
-    public function jobFinished(JobProcessed|JobFailed $event): void
+    public function jobFinished(JobAttempted $event): void
     {
-        if ($event instanceof JobFailed && $event->exception instanceof TimeoutExceededException) {
-            return; // JobTimedOut comes next and ends the span.
+        if ($this->jobName === null) {
+            return; // Already ended, by a timeout.
         }
 
         $peak = memory_get_peak_usage(true);
@@ -87,7 +90,7 @@ class WorkerTelemetry
         if ($limit !== null && $peak >= $limit * self::WARN_RATIO) {
             Log::warning(sprintf(
                 '[Worker] %s peaked at %s of the %s memory limit',
-                $this->jobName ?? $event->job->resolveName(),
+                $this->jobName,
                 self::megabytes($peak),
                 self::megabytes($limit),
             ), ['process.memory.peak' => $peak, 'process.memory.limit' => $limit]);
@@ -107,6 +110,8 @@ class WorkerTelemetry
 
     public function workerStopping(WorkerStopping $event): void
     {
+        $this->clearLogContext();
+
         if ($event->reason === WorkerStopReason::MaxMemoryExceeded) {
             Log::warning(sprintf(
                 '[Worker] Stopping: using %dMB, over its %sMB limit. It will be restarted.',
@@ -153,7 +158,10 @@ class WorkerTelemetry
     {
         $this->jobSpan = null;
         $this->jobName = null;
+    }
 
+    public function clearLogContext(): void
+    {
         Log::withoutContext(self::LOG_CONTEXT);
     }
 
