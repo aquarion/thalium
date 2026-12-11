@@ -9,6 +9,8 @@ class ElasticSearchIndexNameTest extends TestCase
 {
     public function test_the_index_defaults_to_libris(): void
     {
+        config(['elasticsearch.index' => null]);
+
         $this->assertSame('libris', (new ElasticSearch)->elasticSearchIndex);
     }
 
