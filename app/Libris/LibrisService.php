@@ -92,7 +92,8 @@ class LibrisService implements LibrisInterface
 
         Log::debug("[AddDoc] Name: {$parser->title}, System: {$parser->system}, Tags: ".implode(',', $parser->tags));
 
-        $image = $this->generateDocThumbnail($parser->filename);
+        // The parser already holds a copy of the file: a second one would copy the whole PDF again.
+        $image = $parser->generateDocThumbnail();
         $thumbnailName = $this->saveDocThumbnail($image, $parser->filename);
 
         $this->indexer->indexDocument($parser, $thumbnailName);
