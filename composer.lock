@@ -648,16 +648,16 @@
         },
         {
             "name": "elasticsearch/elasticsearch",
-            "version": "v9.5.0",
+            "version": "v9.6.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/elastic/elasticsearch-php.git",
-                "reference": "6fe5f99ea3a8b697f8c098399cc84d2339a9508d"
+                "reference": "1bef626b419d0a9b287697ef4fbeb0f194283df7"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/elastic/elasticsearch-php/zipball/6fe5f99ea3a8b697f8c098399cc84d2339a9508d",
-                "reference": "6fe5f99ea3a8b697f8c098399cc84d2339a9508d",
+                "url": "https://api.github.com/repos/elastic/elasticsearch-php/zipball/1bef626b419d0a9b287697ef4fbeb0f194283df7",
+                "reference": "1bef626b419d0a9b287697ef4fbeb0f194283df7",
                 "shasum": ""
             },
             "require": {
@@ -675,7 +675,7 @@
                 "nette/php-generator": "^4.0",
                 "nyholm/psr7": "^1.8",
                 "php-http/mock-client": "^1.6",
-                "phpstan/phpstan": "^2.1",
+                "phpstan/phpstan": "^2.1 <2.4",
                 "phpunit/phpunit": "^10.0",
                 "psr/http-factory": "^1.0",
                 "symfony/finder": "^6.0",
@@ -700,9 +700,9 @@
             ],
             "support": {
                 "issues": "https://github.com/elastic/elasticsearch-php/issues",
-                "source": "https://github.com/elastic/elasticsearch-php/tree/v9.5.0"
+                "source": "https://github.com/elastic/elasticsearch-php/tree/v9.6.0"
             },
-            "time": "2026-08-04T14:31:01+00:00"
+            "time": "2026-12-07T20:13:57+00:00"
         },
         {
             "name": "filp/whoops",
@@ -3533,16 +3533,16 @@
         },
         {
             "name": "nyholm/psr7",
-            "version": "1.8.2",
+            "version": "1.8.3",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Nyholm/psr7.git",
-                "reference": "a71f2b11690f4b24d099d6b16690a90ae14fc6f3"
+                "reference": "26c1581611614447a5ff753a450390a23f3e323e"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Nyholm/psr7/zipball/a71f2b11690f4b24d099d6b16690a90ae14fc6f3",
-                "reference": "a71f2b11690f4b24d099d6b16690a90ae14fc6f3",
+                "url": "https://api.github.com/repos/Nyholm/psr7/zipball/26c1581611614447a5ff753a450390a23f3e323e",
+                "reference": "26c1581611614447a5ff753a450390a23f3e323e",
                 "shasum": ""
             },
             "require": {
@@ -3595,7 +3595,7 @@
             ],
             "support": {
                 "issues": "https://github.com/Nyholm/psr7/issues",
-                "source": "https://github.com/Nyholm/psr7/tree/1.8.2"
+                "source": "https://github.com/Nyholm/psr7/tree/1.8.3"
             },
             "funding": [
                 {
@@ -3607,7 +3607,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2024-09-09T07:06:30+00:00"
+            "time": "2026-11-26T08:19:16+00:00"
         },
         {
             "name": "nyholm/psr7-server",
