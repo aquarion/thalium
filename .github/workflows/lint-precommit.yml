@@ -20,7 +20,7 @@ jobs:
       - name: Configure PHP
         uses: shivammathur/setup-php@v2
         with:
-          php-version: "${{ vars.php_version }}"
+          php-version-file: .php-version
           extensions: redis, xml, cli, opentelemetry
           tools: composer
 
