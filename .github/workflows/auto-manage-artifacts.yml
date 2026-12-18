@@ -11,4 +11,4 @@ jobs:
   cleanup:
     permissions:
       actions: write
-    uses: istic/shared-workflows/.github/workflows/auto-manage-artifacts.yml@main
+    uses: istic/shared-workflows/.github/workflows/auto-manage-artifacts.yml@v1
