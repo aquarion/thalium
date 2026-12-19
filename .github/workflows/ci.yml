@@ -31,7 +31,7 @@ permissions: {}
 
 jobs:
   test:
-    uses: istic/shared-workflows/.github/workflows/laravel-tests.yml@main
+    uses: istic/shared-workflows/.github/workflows/laravel-tests.yml@v1
     with:
       node_version: ${{ vars.node_version }}
       test_command: "vendor/bin/phpunit"
