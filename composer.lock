@@ -3959,23 +3959,24 @@
         },
         {
             "name": "open-telemetry/opentelemetry-auto-laravel",
-            "version": "1.11.0",
+            "version": "1.12.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/opentelemetry-php/contrib-auto-laravel.git",
-                "reference": "1716780a961cd043ad542d45058e6ae8070dc55f"
+                "reference": "702dcac475393b115be496cf9d517fff4b5eaf93"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/opentelemetry-php/contrib-auto-laravel/zipball/1716780a961cd043ad542d45058e6ae8070dc55f",
-                "reference": "1716780a961cd043ad542d45058e6ae8070dc55f",
+                "url": "https://api.github.com/repos/opentelemetry-php/contrib-auto-laravel/zipball/702dcac475393b115be496cf9d517fff4b5eaf93",
+                "reference": "702dcac475393b115be496cf9d517fff4b5eaf93",
                 "shasum": ""
             },
             "require": {
                 "laravel/framework": "^10.0 || ^11.0 || ^12.0 || ^13.0",
                 "open-telemetry/api": "^1.8",
                 "open-telemetry/sem-conv": "^1.45",
-                "php": "^8.2"
+                "php": "^8.2",
+                "tbachert/spi": "^1.0.5"
             },
             "require-dev": {
                 "friendsofphp/php-cs-fixer": "^3.50",
@@ -3988,8 +3989,8 @@
                 "phpstan/phpstan": "^2.2",
                 "phpstan/phpstan-phpunit": "^2.0",
                 "phpunit/phpunit": "^10.5 || ^11 || ^12 || ^13",
-                "psalm/plugin-phpunit": "^0.19.2",
-                "vimeo/psalm": "^6.4"
+                "psalm/plugin-phpunit": "^0.19.2 || ^0.22",
+                "vimeo/psalm": "^6.4 || ^7.0"
             },
             "suggest": {
                 "ext-opentelemetry": "Required to provide auto-instrumentation hooks.",
@@ -4033,9 +4034,9 @@
                 "tracing"
             ],
             "support": {
-                "source": "https://github.com/opentelemetry-php/contrib-auto-laravel/tree/1.11.0"
+                "source": "https://github.com/opentelemetry-php/contrib-auto-laravel/tree/1.12.0"
             },
-            "time": "2026-11-28T09:04:03+00:00"
+            "time": "2026-12-10T23:34:48+00:00"
         },
         {
             "name": "open-telemetry/sdk",
