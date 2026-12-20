@@ -17,7 +17,7 @@
         "resolve-url-loader": "^5.0.0",
         "sass": "^1.109.0",
         "sass-loader": "^17.1.1",
-        "vite": "^8.4.2"
+        "vite": "^8.4.4"
     },
     "dependencies": {
         "@istic-co/otel-browser-errors": "^0.3.0",
