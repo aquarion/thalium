@@ -16,7 +16,7 @@
         "popper.js": "^1.12",
         "resolve-url-loader": "^5.0.0",
         "sass": "^1.109.0",
-        "sass-loader": "^17.1.1",
+        "sass-loader": "^17.2.0",
         "vite": "^8.4.4"
     },
     "dependencies": {
