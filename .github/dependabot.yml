@@ -11,6 +11,12 @@ updates:
     schedule:
       interval: "weekly"
     target-branch: "dependabot-updates"
+    ignore:
+      # Bootstrap 5 does not compile with Sass 2. Remove this once a stable
+      # Bootstrap release supports it (6.0.0-alpha.2 does). Vite 8 also only
+      # accepts Sass 1.
+      - dependency-name: "sass"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: "github-actions"
     directory: "/"
